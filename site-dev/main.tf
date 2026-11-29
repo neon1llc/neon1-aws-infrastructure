@@ -318,10 +318,11 @@ resource "aws_cloudfront_distribution" "dev" {
       allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
       cached_methods             = ["GET", "HEAD"]
       cache_policy_id            = local.caching_disabled_policy
+      origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_but_host.id
       response_headers_policy_id = aws_cloudfront_response_headers_policy.dev["signin"].id
 
       lambda_function_association {
-        event_type   = "viewer-request"
+        event_type   = "origin-request"
         lambda_arn   = aws_lambda_function.dev_auth.qualified_arn
         include_body = true
       }

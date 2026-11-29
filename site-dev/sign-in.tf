@@ -1,8 +1,7 @@
 # site-dev/sign-in.tf - Who may sign in to dev.neon1.tech, and the edge function that checks it.
-# /__signin?k=<link key> asks for an email and then the emailed code, checked by the 1NEON dev
-# pool; a passkey signs in on the pool's own page (auth-dev.neon1.tech). Only members of its
-# dev-access group get the cookie. Both keys are SSM SecureStrings set by hand (neon1-site make dev-relink /
-# dev-signout), never here.
+# /__signin?k=<link key> asks for an email, then a passkey or the emailed code, all on that page and
+# checked by the 1NEON dev pool. Only members of its dev-access group get the cookie. Both keys are
+# SSM SecureStrings set by hand (neon1-site make dev-relink / dev-signout), never here.
 
 
 # --- The 1NEON dev pool (neon1-1NEON infra/envs/dev) and what this stack adds to it ---
@@ -14,8 +13,7 @@ data "aws_cognito_user_pools" "dev" {
 
 
 locals {
-  pool_id     = one(data.aws_cognito_user_pools.dev.ids)
-  auth_domain = "auth-dev.${var.domain}"
+  pool_id = one(data.aws_cognito_user_pools.dev.ids)
 
   # The two keys: the link opens the sign-in card; the session key signs the cookie (also in the
   # store as "session", where dev-gate.js reads it)
@@ -89,6 +87,13 @@ resource "aws_ssm_parameter" "gate_client_id" {
 # --- The sign-in function: Lambda@Edge on /__signin and /__auth only ---
 
 
+# Everything the function reads (the cookies, the query string, the posted form) reaches it as an
+# origin request; Host stays the bucket's own, and the function answers before S3 is asked
+data "aws_cloudfront_origin_request_policy" "all_but_host" {
+  name = "Managed-AllViewerExceptHostHeader"
+}
+
+
 # Lambda@Edge has no environment variables, so its settings ride in the zip
 data "archive_file" "dev_auth" {
   type        = "zip"
@@ -112,10 +117,8 @@ data "archive_file" "dev_auth" {
   source {
     filename = "config.json"
     content = jsonencode({
-      authDomain   = local.auth_domain
       clientId     = aws_cognito_user_pool_client.dev_gate.id
       issuer       = "https://cognito-idp.us-east-1.amazonaws.com/${local.pool_id}"
-      publicUrl    = "https://${local.host}"
       group        = aws_cognito_user_group.dev_access.name
       linkParam    = local.link_param
       sessionParam = local.session_param
@@ -180,7 +183,8 @@ resource "aws_iam_role_policy" "dev_auth" {
 data "aws_caller_identity" "current" {}
 
 
-# Small and short: viewer-request functions get 128 MB and five seconds. Replicas linger for hours
+# An origin-request function: a sign-in step is a cold start, a key read, and up to two Cognito
+# calls, which overran a viewer request's fixed 128 MB and five seconds. Replicas linger for hours
 # after a change, so a destroy here can take a while
 resource "aws_lambda_function" "dev_auth" {
   function_name    = "neon1-dev-auth"
@@ -190,7 +194,7 @@ resource "aws_lambda_function" "dev_auth" {
   handler          = "index.handler"
   filename         = data.archive_file.dev_auth.output_path
   source_code_hash = data.archive_file.dev_auth.output_base64sha256
-  memory_size      = 128
-  timeout          = 5
+  memory_size      = 512
+  timeout          = 15
   publish          = true
 }

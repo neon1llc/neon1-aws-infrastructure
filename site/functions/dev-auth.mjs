@@ -1,11 +1,12 @@
-// site/functions/dev-auth.mjs - dev.neon1.tech's sign-in, a Lambda@Edge viewer-request function on
+// site/functions/dev-auth.mjs - dev.neon1.tech's sign-in, a Lambda@Edge origin-request function on
 // /__signin and /__auth only (site-dev/main.tf).
 //   1. /__signin?k=<link key>, a private address that only changes when someone changes it on
-//      purpose, asks for an email, then the code Cognito mails there. Both are neon1's own forms,
-//      so password managers and keyboards can fill them. A device already signed in goes straight
-//      home. Without the key it's a 404.
-//   2. A passkey still signs in on Cognito's page, which returns to /__auth with a code; passkeys
-//      are tied to that address.
+//      purpose, asks for an email. All the forms are neon1's own, so password managers and
+//      keyboards can fill them. A device already signed in goes straight home. Without the key
+//      it's a 404.
+//   2. Then 1NEON's steps (neon1-1NEON apps/api/src/auth.ts), on this page: an email with a passkey
+//      chooses the passkey or a code; any other is mailed a code at once. Passkeys belong to
+//      dev.neon1.tech, so Cognito's own page on auth-dev can't use them.
 //   3. The email's link is /__auth#code=<code>. It finishes the sign-in in the browser that asked
 //      for the code, which holds the email and Cognito's session in a short-lived signed cookie.
 //   Any way in, a person in the dev-access group gets the 30-day n1dev cookie that dev-gate.js
@@ -19,12 +20,10 @@ import { readFileSync } from "node:fs";
 
 // Cookie names and lifetimes; n1dev's format must match dev-gate.js's sign()
 const GATE = "n1dev";
-const START = "n1auth";
 const PENDING = "n1code";
 // Longer than Cognito keeps its session (3 minutes), which is what really ends the code
 const FIVE_MINUTES = 300;
 const THIRTY_DAYS = 2592000;
-const ONE_HOUR = 3600;
 // How long fetched keys are reused, so a new link or a sign-out-all takes effect within a minute
 const KEY_CACHE_MS = 60000;
 
@@ -161,12 +160,22 @@ const linkOver = (problem) => notice(problem) + '<p class="next-hint">Open your 
 
 
 // The forms name no action, so they post back to the private address they came from.
-// Step one: the email. The passkey link goes to Cognito's page
-const emailStep = (passkey, problem = "", email = "") => '<p class="signin-lead">Sign in with your dev account.</p>' + notice(problem) +
+// Step one: the email, worded as on 1NEON's sign-in
+const emailStep = (problem = "", email = "") => '<p class="signin-lead">Sign in with your dev account.</p>' + notice(problem) +
   '<form class="stack" name="signin" method="post"><label class="field-label" for="email">Email address</label>' +
-  `<input id="email" name="username" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="128" value="${esc(email)}">` +
-  '<button class="btn" type="submit">Continue</button></form><p class="next-hint">I\'ll email you a code.</p>' +
-  (passkey ? `<p class="alt"><a href="${esc(passkey)}">Use a passkey</a></p>` : "");
+  `<input id="email" name="username" type="email" autocomplete="username webauthn" autocapitalize="none" spellcheck="false" required maxlength="128" value="${esc(email)}">` +
+  '<button class="btn" type="submit">Continue</button></form><p class="next-hint">Sign in with a code sent to your email, or with a passkey.</p>';
+
+// Step two, for an email with a passkey: signin.js asks the browser for it on the tap, then posts the
+// signed answer. Cognito's options ride along, so the prompt opens with no wait after the tap
+const chooseStep = (email, session, options) => `<p class="signin-lead">Signing in as <b>${esc(email)}</b></p>` +
+  '<p class="notice" role="alert" data-passkey-problem hidden>The passkey didn\'t go through. Try again, or get a code.</p>' +
+  `<form class="stack" name="passkey" method="post" data-options="${esc(options)}">` +
+  `<input type="hidden" name="username" value="${esc(email)}"><input type="hidden" name="session" value="${esc(session)}"><input type="hidden" name="passkey">` +
+  '<button class="btn" type="button" data-use-passkey>Use my passkey</button>' +
+  '<button class="btn btn-ghost" type="submit" name="again" value="1">Email me a code</button></form>' +
+  '<p class="alt"><a href="">Use a different email</a></p>';
+
 
 // Step two: the code. The account rides along off screen, so a password manager knows whose code it is;
 // Cognito's session string ties the code to the request that sent it
@@ -185,14 +194,11 @@ const codeStep = (email, session, problem = "") => `<p class="signin-lead">We se
 
 
 /**
- * config: { authDomain, clientId, issuer, publicUrl, group, linkParam, sessionParam }
+ * config: { clientId, issuer, group, linkParam, sessionParam }
  * keys(): resolves { link, session } (the two SSM SecureStrings)
- * post(url, form): resolves the token endpoint's JSON
  * idp(action, body): resolves the Cognito user pool API's JSON; rejects with its error name
  */
-export function makeHandler({ config, keys, post, idp, now = () => Date.now() }) {
-  const callback = `${config.publicUrl}/__auth`;
-
+export function makeHandler({ config, keys, idp, now = () => Date.now() }) {
   // A device with a current cookie
   function signedIn(jar, k) {
     const [exp, mac] = (jar[GATE] || "").split(".");
@@ -223,81 +229,81 @@ export function makeHandler({ config, keys, post, idp, now = () => Date.now() })
     const until = t + THIRTY_DAYS;
     return redirect("/", [
       `${GATE}=${until}.${hmac(k.session, `${GATE}|${until}`)}; Max-Age=${THIRTY_DAYS}; Path=/; HttpOnly; Secure; SameSite=Lax`,
-      `${START}=; Max-Age=0; Path=/__auth; HttpOnly; Secure; SameSite=Lax`,
       `${PENDING}=; Max-Age=0; Path=/__auth; HttpOnly; Secure; SameSite=Lax`,
     ], status);
   }
 
-  // A new Cognito passkey sign-in bound to this browser: its address and the cookie that finishes it
-  function passkeyStart(k) {
-    const state = b64url(crypto.randomBytes(16));
-    const verifier = b64url(crypto.randomBytes(32));
-    const exp = Math.floor(now() / 1000) + ONE_HOUR;
-    const value = `${state}.${verifier}.${exp}`;
-    const cookie = `${START}=${value}.${hmac(k.session, `${START}|${value}`)}; Max-Age=${ONE_HOUR}; Path=/__auth; HttpOnly; Secure; SameSite=Lax`;
-    const q = new URLSearchParams({
-      response_type: "code",
-      client_id: config.clientId,
-      redirect_uri: callback,
-      scope: "openid email",
-      state,
-      nonce: state,
-      code_challenge: b64url(crypto.createHash("sha256").update(verifier).digest()),
-      code_challenge_method: "S256",
-    });
-    return { href: `https://${config.authDomain}/oauth2/authorize?${q}`, cookie };
-  }
-
-  function first(k, problem, email) {
-    const p = passkeyStart(k);
-    return card(emailStep(p.href, problem, email), p.cookie);
-  }
+  const first = (problem, email) => card(emailStep(problem, email));
 
   const BUSY = ["LimitExceededException", "TooManyRequestsException", "TooManyFailedAttemptsException"];
   const trouble = (e) => (BUSY.includes(e?.name) ? "Too many tries. Wait a few minutes." : "Sign-in didn't go through. Try again.");
 
+  // Cognito's choice-based sign-in, as 1NEON runs it
+  const initiate = (email, prefer) => idp("InitiateAuth", {
+    ClientId: config.clientId,
+    AuthFlow: "USER_AUTH",
+    AuthParameters: { USERNAME: email, ...(prefer ? { PREFERRED_CHALLENGE: prefer } : {}) },
+  });
+  const respond = (email, challenge, session, answers) => idp("RespondToAuthChallenge", {
+    ClientId: config.clientId,
+    ChallengeName: challenge,
+    Session: session,
+    ChallengeResponses: { USERNAME: email, ...answers },
+  });
+  const pick = (email, session, method) => respond(email, "SELECT_CHALLENGE", session, { ANSWER: method });
+
+  // The card waiting for the mailed code, once Cognito says it sent one
+  function sent(k, email, r) {
+    if (r.ChallengeName !== "EMAIL_OTP" || !r.Session) return first(trouble(), email);
+    return card(codeStep(email, r.Session), pending(k, email, r.Session));
+  }
+
   // Asks Cognito to mail a code. An account with other ways in is asked to pick the emailed one
   async function send(k, email) {
     try {
-      let r = await idp("InitiateAuth", {
-        ClientId: config.clientId,
-        AuthFlow: "USER_AUTH",
-        AuthParameters: { USERNAME: email, PREFERRED_CHALLENGE: "EMAIL_OTP" },
-      });
-      if (r.ChallengeName === "SELECT_CHALLENGE") {
-        r = await idp("RespondToAuthChallenge", {
-          ClientId: config.clientId,
-          ChallengeName: "SELECT_CHALLENGE",
-          Session: r.Session,
-          ChallengeResponses: { USERNAME: email, ANSWER: "EMAIL_OTP" },
-        });
-      }
-      if (r.ChallengeName !== "EMAIL_OTP" || !r.Session) return first(k, trouble(), email);
-      return card(codeStep(email, r.Session), pending(k, email, r.Session));
+      let r = await initiate(email, "EMAIL_OTP");
+      if (r.ChallengeName === "SELECT_CHALLENGE") r = await pick(email, r.Session, "EMAIL_OTP");
+      return sent(k, email, r);
     } catch (e) {
-      return first(k, trouble(e), email);
+      return first(trouble(e), email);
     }
   }
 
-  // Checks the typed code; a member gets the cookie, anyone else the 404
-  // retry(e) answers a refused code
-  async function check(k, email, session, code, retry) {
-    let r;
+  // After the email: a passkey is offered only if Cognito holds one for it; otherwise the code goes at once
+  async function begin(k, email) {
     try {
-      r = await idp("RespondToAuthChallenge", {
-        ClientId: config.clientId,
-        ChallengeName: "EMAIL_OTP",
-        Session: session,
-        ChallengeResponses: { USERNAME: email, EMAIL_OTP_CODE: code },
-      });
+      let r = await initiate(email);
+      if (r.ChallengeName === "SELECT_CHALLENGE") {
+        if (!(r.AvailableChallenges || []).includes("WEB_AUTHN")) return sent(k, email, await pick(email, r.Session, "EMAIL_OTP"));
+        r = await pick(email, r.Session, "WEB_AUTHN");
+        const options = r.ChallengeParameters?.CREDENTIAL_REQUEST_OPTIONS;
+        if (r.ChallengeName !== "WEB_AUTHN" || !r.Session || !options) return send(k, email);
+        return card(chooseStep(email, r.Session, options));
+      }
+      return sent(k, email, r);
     } catch (e) {
-      return retry(e);
+      return first(trouble(e), email);
     }
+  }
+
+  // A finished challenge: a member gets the cookie, anyone else the 404. 303: home with a GET.
+  // The token came straight from Cognito over TLS
+  function enter(k, r) {
     let c;
     try { c = claims(r.AuthenticationResult.IdToken); } catch { return closed(); }
     const t = Math.floor(now() / 1000);
-    // The token came straight from Cognito over TLS, like the passkey path's. 303: home with a GET
     return member(c, t) ? admit(k, t, "303") : closed();
+  }
+
+  // Answers a challenge; retry(e) answers a refusal
+  async function check(k, email, session, challenge, answers, retry) {
+    let r;
+    try {
+      r = await respond(email, challenge, session, answers);
+    } catch (e) {
+      return retry(e);
+    }
+    return enter(k, r);
   }
 
   /** The posted form, or null for one too long to have come from these pages */
@@ -316,55 +322,31 @@ export function makeHandler({ config, keys, post, idp, now = () => Date.now() })
     if (!h) return closed();
     if (request.method !== "POST") return card(linkStep());
     const code = digits(posted(request)?.get("code"));
-    return check(k, h.email, h.session, code, (e) => card(linkOver(BUSY.includes(e?.name) ? trouble(e) : "That link has expired or was already used.")));
+    return check(k, h.email, h.session, "EMAIL_OTP", { EMAIL_OTP_CODE: code }, (e) => card(linkOver(BUSY.includes(e?.name) ? trouble(e) : "That link has expired or was already used.")));
   }
 
   // Step 1: only with the link key, on every request, so no other site can post here
   async function start(request, params, jar, k) {
     if (k.link.length < 32 || k.session.length < 32 || !same(params.get("k") || "", k.link)) return closed();
-    if (request.method !== "POST") return signedIn(jar, k) ? redirect("/", []) : first(k);
+    if (request.method !== "POST") return signedIn(jar, k) ? redirect("/", []) : first();
     const form = posted(request);
     if (!form) return closed();
     const email = (form.get("username") || "").trim().slice(0, 128);
-    if (!email) return first(k);
+    if (!email) return first();
     const session = form.get("session") || "";
-    if (!session || form.get("again")) return send(k, email);
-    return check(k, email, session, digits(form.get("code")), (e) => {
+    if (form.get("again")) return send(k, email);
+    if (!session) return begin(k, email);
+    const passkey = form.get("passkey");
+    if (passkey) {
+      return check(k, email, session, "WEB_AUTHN", { CREDENTIAL: passkey }, (e) =>
+        first(BUSY.includes(e?.name) ? trouble(e) : "The passkey didn't go through. Continue to try again.", email));
+    }
+    return check(k, email, session, "EMAIL_OTP", { EMAIL_OTP_CODE: digits(form.get("code")) }, (e) => {
       if (e?.name === "CodeMismatchException") return card(codeStep(email, session, "That code didn't match. Check it and try again."), pending(k, email, session));
-      return first(k, BUSY.includes(e?.name) ? trouble(e) : "That code has expired. Continue to get a new one.", email);
+      return first(BUSY.includes(e?.name) ? trouble(e) : "That code has expired. Continue to get a new one.", email);
     });
   }
 
-
-  // Step 2: Cognito's answer. Only the browser that used the link, and only a dev-access member
-  async function finish(params, jar, k) {
-    const t = Math.floor(now() / 1000);
-
-
-    const parts = (jar[START] || "").split(".");
-    if (parts.length !== 4 || k.session.length < 32) return closed();
-    const [state, verifier, exp, mac] = parts;
-    if (!same(mac, hmac(k.session, `${START}|${state}.${verifier}.${exp}`)) || Number(exp) <= t) return closed();
-    if (!same(params.get("state") || "", state)) return closed();
-
-    let tokens;
-    try {
-      tokens = await post(`https://${config.authDomain}/oauth2/token`, {
-        grant_type: "authorization_code",
-        client_id: config.clientId,
-        code: params.get("code"),
-        redirect_uri: callback,
-        code_verifier: verifier,
-      });
-    } catch {
-      return closed();
-    }
-
-    let c;
-    try { c = claims(tokens.id_token); } catch { return closed(); }
-    if (!member(c, t) || c.nonce !== state) return closed();
-    return admit(k, t);
-  }
 
   return async function handler(event) {
     const request = event.Records[0].cf.request;
@@ -372,9 +354,8 @@ export function makeHandler({ config, keys, post, idp, now = () => Date.now() })
     let k;
     try { k = await keys(); } catch { return closed(); }
     if (request.uri === "/__signin") return start(request, params, cookies(request), k);
-    // With Cognito's code this is the passkey path; without one it's the email's link, or the way
-    // back from adding a passkey, where a signed-in device just goes home
-    if (request.uri === "/__auth") return params.get("code") ? finish(params, cookies(request), k) : fromLink(request, cookies(request), k);
+    // The email's link; a signed-in device just goes home
+    if (request.uri === "/__auth") return fromLink(request, cookies(request), k);
     return closed();
   };
 }
@@ -398,25 +379,13 @@ async function ssmKeys() {
   return cached.value;
 }
 
-/** A form POST that must answer 200 with JSON within four seconds (viewer requests get five) */
-async function postForm(url, form) {
-  const r = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(form),
-    signal: AbortSignal.timeout(4000),
-  });
-  if (!r.ok) throw new Error(`token endpoint ${r.status}`);
-  return r.json();
-}
-
-/** One unsigned Cognito user pool API call (the ones a public app client makes), within the five seconds */
+/** One unsigned Cognito user pool API call (the ones a public app client makes), within the function's time limit */
 async function cognito(action, body) {
   const r = await fetch("https://cognito-idp.us-east-1.amazonaws.com/", {
     method: "POST",
     headers: { "content-type": "application/x-amz-json-1.1", "x-amz-target": `AWSCognitoIdentityProviderService.${action}` },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(3500),
+    signal: AbortSignal.timeout(6000),
   });
   const out = await r.json();
   if (!r.ok) throw Object.assign(new Error(`cognito ${r.status}`), { name: String(out.__type || "").split("#").pop() });
@@ -426,7 +395,7 @@ async function cognito(action, body) {
 export async function handler(event) {
   if (!live) {
     config = JSON.parse(readFileSync(new URL("./config.json", import.meta.url), "utf8"));
-    live = makeHandler({ config, keys: ssmKeys, post: postForm, idp: cognito });
+    live = makeHandler({ config, keys: ssmKeys, idp: cognito });
   }
   return live(event);
 }

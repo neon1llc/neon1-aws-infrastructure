@@ -36,9 +36,57 @@ function useLink() {
   form.elements.namedItem("code").value = found[1];
   form.requestSubmit();
 }
+// WebAuthn's binary fields travel as base64url
+const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
+const toB64 = (b) => (b ? btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") : null);
+// 1NEON's passkeyAssertion (neon1-1NEON apps/web/src/lib/passkey.ts): Cognito's options in, its CREDENTIAL value out
+async function passkeyAssertion(options) {
+  const cred = await navigator.credentials.get({
+    publicKey: {
+      challenge: fromB64(options.challenge),
+      timeout: options.timeout,
+      rpId: options.rpId,
+      userVerification: options.userVerification,
+      allowCredentials: options.allowCredentials?.map((c) => ({ ...c, id: fromB64(c.id) })),
+    },
+  });
+  if (!cred) throw new Error("No passkey was chosen.");
+  const r = cred.response;
+  return JSON.stringify({
+    id: cred.id,
+    rawId: toB64(cred.rawId),
+    type: cred.type,
+    authenticatorAttachment: cred.authenticatorAttachment ?? undefined,
+    clientExtensionResults: cred.getClientExtensionResults(),
+    response: {
+      clientDataJSON: toB64(r.clientDataJSON),
+      authenticatorData: toB64(r.authenticatorData),
+      signature: toB64(r.signature),
+      userHandle: toB64(r.userHandle),
+    },
+  });
+}
+function usePasskey() {
+  const form = document.forms.namedItem("passkey");
+  const button = form?.querySelector("[data-use-passkey]");
+  if (!button) return;
+  const problem = document.querySelector("[data-passkey-problem]");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    problem.hidden = true;
+    try {
+      form.elements.namedItem("passkey").value = await passkeyAssertion(JSON.parse(form.dataset.options));
+      form.requestSubmit();
+    } catch {
+      problem.hidden = false;
+      button.disabled = false;
+    }
+  });
+}
 paint();
 addEventListener("DOMContentLoaded", () => {
   useLink();
+  usePasskey();
   const now = () => ({ style: held?.style ?? family(), dark: held?.dark ?? dark() });
   document.querySelector(".theme-sw").addEventListener("click", () => pick(now().style, !now().dark));
   document.querySelectorAll("[data-look]").forEach((b) => b.addEventListener("click", () => pick(b.dataset.look, now().dark)));

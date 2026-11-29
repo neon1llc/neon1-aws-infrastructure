@@ -44,6 +44,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font: var(--fs-md)/
 @media (pointer: coarse) { .btn { min-height: 44px; } }
 .next-hint { margin: 12px 0 0; font-size: var(--fs-xs); color: var(--muted); }
 button.btn { cursor: pointer; }
+button.btn:disabled { opacity: .6; cursor: default; }
+.btn-ghost, :root:not([data-style="sentinel"])[data-theme="matrix"] .btn-ghost { background: transparent; color: var(--text); border-color: var(--line-strong); box-shadow: none; }
+.signin-lead b { overflow-wrap: anywhere; }
 /* The forms, as on 1NEON's sign-in; 16px fields, so iPhone doesn't zoom in on a tap */
 .stack { display: flex; flex-direction: column; gap: var(--sp-3); }
 .field-label { font-size: var(--fs-xs); color: var(--muted); margin-bottom: calc(-1 * var(--sp-1)); }
