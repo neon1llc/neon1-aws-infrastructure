@@ -158,3 +158,47 @@ output "portal_boundary_arn" {
 output "chat_boundary_arn" {
   value = aws_iam_policy.boundary_chat.arn
 }
+
+
+# --- Amplify dev: owner growth API, daily draft job, and raw-event expiry ---
+
+data "aws_iam_policy_document" "boundary_amplify_dev" {
+  # Its own log groups
+  statement {
+    sid       = "Logs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["arn:aws:logs:us-east-1:${local.account}:log-group:/aws/lambda/neon1-amplify-dev-*"]
+  }
+
+  # Item reads and writes on its table and indexes; no table management
+  statement {
+    sid       = "Table"
+    actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:Query", "dynamodb:BatchGetItem", "dynamodb:BatchWriteItem", "dynamodb:TransactWriteItems", "dynamodb:ConditionCheckItem"]
+    resources = ["arn:aws:dynamodb:us-east-1:${local.account}:table/neon1-amplify-dev", "arn:aws:dynamodb:us-east-1:${local.account}:table/neon1-amplify-dev/index/*"]
+  }
+
+  # Its own parameters only
+  statement {
+    sid       = "Secrets"
+    actions   = ["ssm:GetParameter", "ssm:GetParameters"]
+    resources = ["arn:aws:ssm:us-east-1:${local.account}:parameter/neon1-amplify/dev/*"]
+  }
+
+  statement {
+    sid       = "SecretsKey"
+    actions   = ["kms:Decrypt"]
+    resources = ["arn:aws:kms:us-east-1:${local.account}:key/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.us-east-1.amazonaws.com"]
+    }
+  }
+}
+
+# No mail, SMS, or model actions: Amplify drafts outreach but cannot deliver it.
+resource "aws_iam_policy" "boundary_amplify_dev" {
+  name        = "neon1-boundary-amplify-dev"
+  description = "Ceiling for Amplify dev function roles"
+  policy      = data.aws_iam_policy_document.boundary_amplify_dev.json
+}
