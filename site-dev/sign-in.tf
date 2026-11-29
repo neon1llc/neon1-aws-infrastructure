@@ -72,6 +72,23 @@ resource "aws_cognito_managed_login_branding" "dev_gate" {
       bytes      = filebase64("${path.module}/cognito/logo-${asset.value}.png")
     }
   }
+
+  # The tab icon: the dev mark's > with no ground, brand green in a light browser and Matrix green in a dark one
+  asset {
+    category   = "FAVICON_SVG"
+    color_mode = "DYNAMIC"
+    extension  = "SVG"
+    bytes      = filebase64("${path.module}/cognito/favicon.svg")
+  }
+  dynamic "asset" {
+    for_each = { LIGHT = "light", DARK = "dark" }
+    content {
+      category   = "FAVICON_ICO"
+      color_mode = asset.key
+      extension  = "ICO"
+      bytes      = filebase64("${path.module}/cognito/favicon-${asset.value}.ico")
+    }
+  }
 }
 
 
