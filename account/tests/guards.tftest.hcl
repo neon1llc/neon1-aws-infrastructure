@@ -18,6 +18,27 @@ run "audit_bucket_stays_private_and_encrypted" {
   }
 }
 
+# The spend block covers every way to call a model, and the budgets count models billed on their own lines.
+run "bedrock_guard_covers_every_call_and_model" {
+  command = plan
+
+  variables {
+    expected_account_id = "000000000000"
+  }
+
+  assert {
+    condition = alltrue([for a in ["bedrock:InvokeModelWithBidirectionalStream", "bedrock-mantle:CreateInference", "bedrock:Converse"] :
+    contains(data.aws_iam_policy_document.bedrock_deny.statement[0].actions, a)])
+    error_message = "The Bedrock deny must cover streaming and bedrock-mantle inference."
+  }
+
+  assert {
+    condition = alltrue([for s in ["Amazon Bedrock", "Claude Sonnet 4.5 (Amazon Bedrock Edition)", "Claude Sonnet 4.6 (Amazon Bedrock Edition)"] :
+    contains(one([for f in aws_budgets_budget.bedrock_monthly.cost_filter : f.values if f.name == "Service"]), s)])
+    error_message = "The Bedrock budgets must count separately billed models."
+  }
+}
+
 # Budgets alert on ordinary recurring spend and cap the separately scoped Bedrock use.
 run "account_spend_guards_remain_bounded" {
   command = plan

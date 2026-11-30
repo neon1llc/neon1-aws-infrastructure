@@ -4,7 +4,10 @@
 # monthly caps limit them. To resume after a trip, detach neon1-bedrock-deny from break-glass-admin.
 
 locals {
-  bedrock_services = ["Amazon Bedrock", "Claude Sonnet 4.6 (Amazon Bedrock Edition)"]
+  # Marketplace models each bill as their own service, and a budget filter takes no wildcard, so every name is
+  # listed. Refresh from the price list when AWS adds a model:
+  #   aws pricing get-attribute-values --region us-east-1 --service-code AmazonBedrockFoundationModels --attribute-name servicename
+  bedrock_services = compact(split("\n", file("${path.module}/bedrock-services.txt")))
   admin_user       = "break-glass-admin"
 }
 
@@ -60,9 +63,14 @@ resource "aws_budgets_budget" "bedrock_monthly" {
 
 data "aws_iam_policy_document" "bedrock_deny" {
   statement {
-    sid       = "DenyModelCalls"
-    effect    = "Deny"
-    actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:Converse", "bedrock:ConverseStream"]
+    sid    = "DenyModelCalls"
+    effect = "Deny"
+    actions = [
+      "bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "bedrock:InvokeModelWithBidirectionalStream",
+      "bedrock:Converse", "bedrock:ConverseStream",
+      # The second endpoint has its own prefix, so a bedrock:* deny never reaches it
+      "bedrock-mantle:CreateInference",
+    ]
     resources = ["*"]
   }
 }
