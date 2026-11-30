@@ -209,18 +209,6 @@ data "aws_iam_policy_document" "boundary_portal_dev" {
     }
   }
 
-  # The sign-in trigger decrypts the codes Cognito hands it, with that one key
-  statement {
-    sid       = "CodesKey"
-    actions   = ["kms:Decrypt"]
-    resources = ["arn:aws:kms:us-east-1:${local.account}:key/*"]
-    condition {
-      test     = "ForAnyValue:StringEquals"
-      variable = "kms:ResourceAliases"
-      values   = ["alias/${local.portal_dev}-cognito-codes"]
-    }
-  }
-
   # Dev text sends can use only its separately provisioned sender identity. With no sender set,
   # the statement is left out and dev can send no texts
   dynamic "statement" {
