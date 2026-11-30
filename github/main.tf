@@ -384,10 +384,10 @@ resource "aws_iam_role_policy" "terraform" {
 }
 
 
-# --- Terraform plans: read every stack from any branch or pull request, change nothing ---
+# --- Terraform plans: read every stack from main or a pull request, change nothing ---
 
 
-# Branches and pull requests plan with this role; only main's site and DNS applies use the one above.
+# Pull requests, scheduled and manual runs on main, and the stacks main doesn't apply plan with this role; only main's site and DNS applies use the one above.
 # Fork pull requests get no OIDC token, so only people who can push here can assume it
 data "aws_iam_policy_document" "plan_trust" {
   statement {
@@ -404,11 +404,13 @@ data "aws_iam_policy_document" "plan_trust" {
       values   = ["sts.amazonaws.com"]
     }
 
+    # terraform.yml runs on main (push, schedule, manual) and on pull requests into main; the pull request
+    # subject names no base branch
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
       values = [
-        "repo:${local.repos.terraform}:ref:refs/heads/*",
+        "repo:${local.repos.terraform}:ref:refs/heads/main",
         "repo:${local.repos.terraform}:pull_request",
       ]
     }
@@ -423,7 +425,8 @@ resource "aws_iam_role" "plan" {
 }
 
 
-# Refreshing six stacks reads across many services, so the role takes AWS's read-only policy
+# Refreshing six stacks reads across many services, so the role takes AWS's read-only policy, and the policy
+# below denies the stored values and data that policy would also open
 resource "aws_iam_role_policy_attachment" "plan_read" {
   role       = aws_iam_role.plan.name
   policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
@@ -437,6 +440,48 @@ data "aws_iam_policy_document" "plan" {
     actions   = ["s3:PutObject", "s3:DeleteObject"]
     resources = ["${local.state_arn}/*.tflock"]
   }
+
+  # Only the parameters these stacks read or manage. The origin headers are among them: CloudFront sends
+  # them, so a plan of the sites has to compare them
+  statement {
+    sid           = "NoOtherParameters"
+    effect        = "Deny"
+    actions       = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory"]
+    not_resources = [for name in local.plan_parameters : "arn:aws:ssm:us-east-1:${local.account}:parameter${name}"]
+  }
+
+  # These stacks' own state and locks; no other stack's state, and no stored object
+  statement {
+    sid           = "NoOtherObjects"
+    effect        = "Deny"
+    actions       = ["s3:GetObject", "s3:GetObjectVersion"]
+    not_resources = flatten([for stack in local.plan_stacks : ["${local.state_arn}/${stack}/terraform.tfstate", "${local.state_arn}/${stack}/terraform.tfstate.tflock"]])
+  }
+
+  # Records, secrets, logs, messages, and people, which no plan reads
+  statement {
+    sid    = "NoData"
+    effect = "Deny"
+    actions = [
+      "dynamodb:BatchGetItem", "dynamodb:GetItem", "dynamodb:GetRecords", "dynamodb:PartiQLSelect", "dynamodb:Query", "dynamodb:Scan",
+      "secretsmanager:BatchGetSecretValue", "secretsmanager:GetSecretValue",
+      "logs:FilterLogEvents", "logs:GetLogEvents", "logs:GetLogRecord", "logs:GetQueryResults", "logs:StartLiveTail", "logs:StartQuery",
+      "cognito-idp:AdminGetUser", "cognito-idp:AdminListGroupsForUser", "cognito-idp:AdminListUserAuthEvents", "cognito-idp:ListUsers", "cognito-idp:ListUsersInGroup",
+      "identitystore:DescribeUser", "identitystore:ListUsers",
+      "sqs:ReceiveMessage", "kinesis:GetRecords",
+    ]
+    resources = ["*"]
+  }
+}
+
+
+locals {
+  plan_stacks = ["account", "catchall", "dns", "github", "site", "site-dev"]
+  plan_parameters = concat(
+    [for name in ["bucket", "store_arn", "distribution_id", "distribution_arn", "gate_client_id"] : "/neon1-site/dev/${name}"],
+    [for name in ["api_domain", "origin_secret"] : "/neon1-chat/prod/${name}"],
+    flatten([for env in ["prod", "dev"] : [for name in ["app_bucket_domain", "api_domain", "origin_secret"] : "/1neon/${env}/${name}"]]),
+  )
 }
 
 

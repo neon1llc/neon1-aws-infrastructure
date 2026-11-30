@@ -1,6 +1,6 @@
 # github/dev.tf - dev.neon1.tech: deploy roles for the site and 1NEON previews, and the permission
-# ceiling for 1NEON's dev functions. Dev roles trust every branch of their repository (any branch can
-# be previewed), so each one reaches only dev resources: the dev bucket, the dev store, and names
+# ceiling for 1NEON's dev functions. The site's dev role trusts every branch (any branch can be
+# previewed), and each dev role reaches only dev resources: the dev bucket, the dev store, and names
 # under 1neon-dev. Nothing here can touch neon1.tech or 1NEON production.
 
 
@@ -16,14 +16,15 @@ locals {
   dev_dist_arn   = "arn:aws:cloudfront::${local.account}:distribution/${data.aws_ssm_parameter.site_dev["distribution_id"].value}"
   portal_dev     = "1neon-dev"
 
+  # The site previews any branch; 1NEON's dev deploy runs from dev, and from main when main is merged back
   dev_subjects = {
-    site   = "repo:${var.github_org}/${var.site_repo}:ref:refs/heads/*"
-    portal = "repo:${var.portal_subject}:ref:refs/heads/*"
+    site   = ["repo:${var.github_org}/${var.site_repo}:ref:refs/heads/*"]
+    portal = [for branch in ["dev", "main"] : "repo:${var.portal_subject}:ref:refs/heads/${branch}"]
   }
 }
 
 
-# Any branch of the one repository; pull requests from forks get a different subject and can't
+# The branches above of the one repository; pull requests from forks get a different subject and can't
 data "aws_iam_policy_document" "dev_trust" {
   for_each = local.dev_subjects
 
@@ -44,7 +45,7 @@ data "aws_iam_policy_document" "dev_trust" {
     condition {
       test     = "StringLike"
       variable = "${local.oidc_host}:sub"
-      values   = [each.value]
+      values   = each.value
     }
   }
 }
@@ -103,7 +104,7 @@ resource "aws_iam_role_policy" "site_dev_deploy" {
 
 resource "aws_iam_role" "portal_dev_deploy" {
   name               = "github-1neon-dev-deploy"
-  description        = "GitHub Actions 1NEON dev deploys for any branch of ${local.repos.portal_deploy}"
+  description        = "GitHub Actions 1NEON dev deploys from dev and main of ${local.repos.portal_deploy}"
   assume_role_policy = data.aws_iam_policy_document.dev_trust["portal"].json
 }
 
