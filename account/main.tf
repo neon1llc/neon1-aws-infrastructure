@@ -340,11 +340,3 @@ resource "aws_budgets_budget" "one_time" {
     subscriber_email_addresses = var.alert_emails
   }
 }
-
-
-# Flags any resource policy that grants access outside this account (S3, IAM roles, KMS, Lambda,
-# SQS, secrets). The external-access analyzer is free
-resource "aws_accessanalyzer_analyzer" "account" {
-  analyzer_name = "neon1-account"
-  type          = "ACCOUNT"
-}
