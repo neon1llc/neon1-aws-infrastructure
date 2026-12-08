@@ -44,7 +44,11 @@ data "aws_iam_policy_document" "boundary_portal" {
   statement {
     sid       = "Secrets"
     actions   = ["ssm:GetParameters"]
-    resources = ["arn:aws:ssm:us-east-1:${local.account}:parameter/1neon/*"]
+    resources = [
+      "arn:aws:ssm:us-east-1:${local.account}:parameter/1neon/*",
+      # neon1-notify's reply secret, which signs the Reply-To on project messages
+      "arn:aws:ssm:us-east-1:${local.account}:parameter/neon1-notify/prod/reply_secret",
+    ]
   }
 
   # Decrypting those parameters, only as SSM does on the function's behalf

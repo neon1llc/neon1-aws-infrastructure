@@ -7,7 +7,7 @@ neon1-aws-infrastructure releases use `v0.MINOR.PATCH` until the first complete 
 - `site/` and `site-dev/`: the site buckets refuse requests without TLS.
 - `account/`: the Bedrock spend block also denies two-way streaming and `bedrock-mantle` inference, and both Bedrock budgets count every model AWS bills separately, not only Sonnet 4.6.
 - `site-dev/`: fixed the CloudFront 503 after a dev sign-in step. The sign-in function ran out of a viewer request's five seconds, so it is now an origin-request function with 512 MB and 15 seconds. Passkeys now sign in on the same page, with 1NEON's steps: an email with a passkey offers it or a code. The hosted passkey page is no longer used (its address can't use `dev.neon1.tech` passkeys). Applied to dev.
-- `github/`: 1NEON dev's permission ceiling also allows reading neon1-notify's dev reply secret, so the portal can sign the Reply-To on project messages. Production's ceiling is unchanged until project replies ship there. Applied.
+- `github/`: 1NEON dev's permission ceiling also allows reading neon1-notify's dev reply secret, so the portal can sign the Reply-To on project messages. Applied. Production's ceiling allows its own reply secret, applied with this release.
 - `site/` and `site-dev/`: `/contact` and `/contact/` redirect to the home page's contact form. Applied to dev.
 - CI plans all six stacks on pull requests, manual runs, and a daily schedule, and its summary lists only resource addresses and actions. Main still applies only `site/` and `dns/`, and only when their plan has changes.
 - `github/`: a read-only plan role, `github-neon1-infra-plan`, for branches and pull requests. It reads every stack and takes their lock files, and changes nothing. Applied.
