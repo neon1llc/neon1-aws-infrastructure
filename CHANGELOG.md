@@ -4,6 +4,7 @@ neon1-aws-infrastructure releases use `v0.MINOR.PATCH` until the first complete 
 
 ## Unreleased
 
+- `account/`: budget alerts also go through neon1-notify, because AWS's own budget emails never reached either inbox. Applied.
 - `site/` and `site-dev/`: the site buckets refuse requests without TLS.
 - `account/`: the Bedrock spend block also denies two-way streaming and `bedrock-mantle` inference, and both Bedrock budgets count every model AWS bills separately, not only Sonnet 4.6.
 - `site-dev/`: fixed the CloudFront 503 after a dev sign-in step. The sign-in function ran out of a viewer request's five seconds, so it is now an origin-request function with 512 MB and 15 seconds. Passkeys now sign in on the same page, with 1NEON's steps: an email with a passkey offers it or a code. The hosted passkey page is no longer used (its address can't use `dev.neon1.tech` passkeys). Applied to dev.

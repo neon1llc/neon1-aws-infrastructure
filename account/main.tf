@@ -210,6 +210,8 @@ resource "aws_cloudtrail" "account" {
 
 # The app stacks budget their own tagged resources; this catches everything else too
 resource "aws_budgets_budget" "account" {
+  depends_on = [aws_sns_topic_policy.cost_alerts]
+
   name         = "neon1-account"
   budget_type  = "COST"
   limit_amount = tostring(var.monthly_budget_usd)
@@ -233,6 +235,7 @@ resource "aws_budgets_budget" "account" {
     threshold_type             = "PERCENTAGE"
     notification_type          = "ACTUAL"
     subscriber_email_addresses = var.alert_emails
+    subscriber_sns_topic_arns  = [local.cost_topic_arn]
   }
 
   notification {
@@ -241,6 +244,7 @@ resource "aws_budgets_budget" "account" {
     threshold_type             = "PERCENTAGE"
     notification_type          = "FORECASTED"
     subscriber_email_addresses = var.alert_emails
+    subscriber_sns_topic_arns  = [local.cost_topic_arn]
   }
 }
 
@@ -317,6 +321,8 @@ resource "aws_ce_cost_category" "run_rate" {
 
 # Keeps one-time fees visible: an email in any month they pass a dollar, outside the recurring budget
 resource "aws_budgets_budget" "one_time" {
+  depends_on = [aws_sns_topic_policy.cost_alerts]
+
   name         = "neon1-one-time"
   budget_type  = "COST"
   limit_amount = "1"
@@ -338,5 +344,6 @@ resource "aws_budgets_budget" "one_time" {
     threshold_type             = "PERCENTAGE"
     notification_type          = "ACTUAL"
     subscriber_email_addresses = var.alert_emails
+    subscriber_sns_topic_arns  = [local.cost_topic_arn]
   }
 }

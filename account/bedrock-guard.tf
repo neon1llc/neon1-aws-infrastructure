@@ -12,6 +12,8 @@ locals {
 }
 
 resource "aws_budgets_budget" "bedrock_daily" {
+  depends_on = [aws_sns_topic_policy.cost_alerts]
+
   name         = "neon1-bedrock-daily"
   budget_type  = "COST"
   limit_amount = tostring(var.bedrock_daily_usd)
@@ -29,10 +31,13 @@ resource "aws_budgets_budget" "bedrock_daily" {
     threshold_type             = "PERCENTAGE"
     notification_type          = "ACTUAL"
     subscriber_email_addresses = var.alert_emails
+    subscriber_sns_topic_arns  = [local.cost_topic_arn]
   }
 }
 
 resource "aws_budgets_budget" "bedrock_monthly" {
+  depends_on = [aws_sns_topic_policy.cost_alerts]
+
   name         = "neon1-bedrock-monthly"
   budget_type  = "COST"
   limit_amount = tostring(var.bedrock_monthly_usd)
@@ -50,6 +55,7 @@ resource "aws_budgets_budget" "bedrock_monthly" {
     threshold_type             = "PERCENTAGE"
     notification_type          = "ACTUAL"
     subscriber_email_addresses = var.alert_emails
+    subscriber_sns_topic_arns  = [local.cost_topic_arn]
   }
 
   notification {
@@ -58,6 +64,7 @@ resource "aws_budgets_budget" "bedrock_monthly" {
     threshold_type             = "PERCENTAGE"
     notification_type          = "FORECASTED"
     subscriber_email_addresses = var.alert_emails
+    subscriber_sns_topic_arns  = [local.cost_topic_arn]
   }
 }
 
@@ -123,6 +130,8 @@ resource "aws_iam_role_policy" "budget_action" {
 }
 
 resource "aws_budgets_budget_action" "bedrock_deny" {
+  depends_on = [aws_sns_topic_policy.cost_alerts]
+
   budget_name       = aws_budgets_budget.bedrock_monthly.name
   action_type       = "APPLY_IAM_POLICY"
   approval_model    = "AUTOMATIC"
@@ -142,6 +151,10 @@ resource "aws_budgets_budget_action" "bedrock_deny" {
   subscriber {
     subscription_type = "EMAIL"
     address           = var.alert_emails[0]
+  }
+  subscriber {
+    subscription_type = "SNS"
+    address           = local.cost_topic_arn
   }
 }
 

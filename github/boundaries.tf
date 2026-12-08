@@ -42,8 +42,8 @@ data "aws_iam_policy_document" "boundary_portal" {
 
   # Stripe's keys, read once per cold start from SecureString parameters under /1neon/
   statement {
-    sid       = "Secrets"
-    actions   = ["ssm:GetParameters"]
+    sid     = "Secrets"
+    actions = ["ssm:GetParameters"]
     resources = [
       "arn:aws:ssm:us-east-1:${local.account}:parameter/1neon/*",
       # neon1-notify's reply secret, which signs the Reply-To on project messages

@@ -503,6 +503,11 @@ resource "aws_ssm_parameter" "dev" {
 # Counts only once "Environment" is an active cost allocation tag (Billing > Cost allocation tags)
 
 
+# account/ owns this topic, which sends the alert on through neon1-notify
+locals {
+  cost_topic_arn = "arn:aws:sns:us-east-1:${var.expected_account_id}:neon1-cost-alerts"
+}
+
 resource "aws_budgets_budget" "dev" {
   name         = "neon1-dev"
   budget_type  = "COST"
@@ -521,6 +526,7 @@ resource "aws_budgets_budget" "dev" {
     threshold_type             = "PERCENTAGE"
     notification_type          = "ACTUAL"
     subscriber_email_addresses = [var.alert_email]
+    subscriber_sns_topic_arns  = [local.cost_topic_arn]
   }
 
   notification {
@@ -529,5 +535,6 @@ resource "aws_budgets_budget" "dev" {
     threshold_type             = "PERCENTAGE"
     notification_type          = "FORECASTED"
     subscriber_email_addresses = [var.alert_email]
+    subscriber_sns_topic_arns  = [local.cost_topic_arn]
   }
 }
