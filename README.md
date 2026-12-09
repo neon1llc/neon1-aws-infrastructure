@@ -8,7 +8,8 @@ Each folder with a `versions.tf` is a stack. State for each is in `s3://neon1-tf
 - `dns/` holds the zone-wide records no app stack owns: a dated SOA serial, CAA (Amazon only), and the apex mail records for Google Workspace (MX, SPF, DKIM, DMARC, TLS reporting, and BIMI). See [dns/README.md](dns/README.md).
 - `catchall/` shows the not-found page on every other `neon1.tech` name through a wildcard record and its own small distribution. It's applied by hand.
 - `github/` lets GitHub Actions reach AWS without stored keys. See [github/README.md](github/README.md).
-- `account/` holds account-wide guardrails: the CloudTrail audit trail and its locked bucket, the recurring-spend budget, a separate budget that reports one-time fees such as domain renewals, and the cost anomaly email. Applied by hand (`make plan STACK=account`, then `make apply STACK=account`), never by CI.
+- `account/` holds account-wide guardrails: the CloudTrail audit trail and its locked bucket, the recurring-spend and one-time-fee budgets, the Bedrock spend block, uptime and cost alerts (sent on by neon1-notify), and the cost anomaly email. It's applied by hand. See [account/README.md](account/README.md).
+- `site-dev/` hosts dev.neon1.tech, a private copy of the site with its own bucket, distribution, release store, and sign-in. See [site-dev/README.md](site-dev/README.md).
 
 The Route 53 zone for neon1.tech is referenced, not owned. Each stack manages only its own records and leaves the rest alone. Credentials come from the environment (`AWS_PROFILE=neon1` locally, OIDC in CI). No profile is set in providers or backends.
 
@@ -29,7 +30,7 @@ Pushing to `main` runs the checks, then plans and applies `site` and `dns` with 
 
 Changes move through neon1's four [release levels](https://github.com/neon1llc/neon1-corpus/blob/main/corpus/standards/versioning.md#release-levels): Implemented, Verified, Released, and Qualified. Every stack's plan or apply passing and the tag mark Released. I read any plan that replaces or destroys a resource before applying it. Qualified needs a tested recovery, such as restoring neon1.tech from this repository.
 
-## How the four repositories fit together
+## How the repositories fit together
 
 | Repository | Owns | Reads from others | Deploys |
 |---|---|---|---|
@@ -37,6 +38,8 @@ Changes move through neon1's four [release levels](https://github.com/neon1llc/n
 | neon1-site | The marketing site's files | Nothing | Bucket sync and invalidation on push to main |
 | neon1-1NEON | The portal's buckets, table, functions, user pool, HTTP API, and alarms | Nothing | Terraform and app deploys on push to main |
 | neon1-chat | The assistant's table, function, HTTP API, alarms, and corpus | Nothing | Terraform (which ships the code) on push to main |
+| neon1-notify | The notice and reply functions, the reply bucket, the SES receipt rule, and the `notify.neon1.tech` mail records | Nothing | Terraform by hand, dev and prod |
+| neon1-admin | The owner console at `admin-dev.neon1.tech` and the account's external-access analyzer | Read-only views of the others | Terraform and `scripts/deploy-dev.sh` by hand; dev only |
 
 The SSM parameters are the shared contract. 1NEON publishes `app_bucket_domain` and `api_domain`, and the assistant publishes `api_domain` and `origin_secret`. The `site` stack reads them on each apply, so a first bootstrap goes in this order: the `github` stack by hand, then 1NEON's and the assistant's Terraform, then `site`.
 
@@ -51,7 +54,7 @@ To roll back, revert the commit on main and let CI apply it, or apply `github` b
 
 ## Branch rules
 
-All four repos carry the same two rulesets on `main`. They're set in each repo's GitHub settings (Rules), not in Terraform.
+neon1-aws-infrastructure, neon1-site, neon1-1NEON, and neon1-chat carry the same two rulesets on `main`. They're set in each repo's GitHub settings (Rules), not in Terraform.
 
 - **main: no force push or deletion** blocks force pushes and deleting `main`, for everyone.
 - **main: required checks** requires the repo's CI checks before anything lands on `main`: `ci-secrets`, `ci-app`, and `ci-terraform` in neon1-1NEON and neon1-chat, and `check` in neon1-site and here. Repository admins bypass it, so I can still push directly. Dependabot, the corpus refresh, and any other writer need green checks. Deploys wait on their checks for the same commit, so a bypassed push that fails a check still doesn't ship.
