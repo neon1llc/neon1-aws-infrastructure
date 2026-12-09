@@ -91,7 +91,7 @@ function portalHandler(event) {
 }
 var GATE = "n1dev";
 var PREVIEW = "n1preview";
-var PAGE_FILES = /^\/(shared\/(neon1\.css|not-found\.css|not-found\.js|rain\.js)|fonts\/[a-z0-9-]+\.woff2|favicon[a-z0-9.-]*)$/;
+var PAGE_FILES = /^\/(shared\/(neon1\.css|not-found\.css|not-found\.js|rain\.js)|fonts\/[a-z0-9-]+\.woff2|favicon[a-z0-9.-]*|apple-touch-icon(-precomposed)?\.png)$/;
 var BRANCH = /^[a-z0-9][a-z0-9-]{0,39}$/;
 async function sessionKey() {
   try { return await kvs.get("session"); } catch (e) { return ""; }

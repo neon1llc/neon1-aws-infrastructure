@@ -192,7 +192,9 @@ test("dev: a stranger gets neon1.tech's not-found page, and only the files it lo
   for (const uri of ["/", "/blog/", "/1NEON/", "/1NEON/api/me", "/__preview"]) assert.equal((await dev(devEvent(uri))).body.data, page, uri);
   for (const uri of ["/shared/neon1.css", "/shared/not-found.css", "/shared/not-found.js", "/shared/rain.js"]) assert.equal((await dev(devEvent(uri))).uri, "/releases/aaaaaaaaaaaa" + uri, uri);
   assert.equal((await dev(devEvent("/fonts/figtree-latin-wght-normal.woff2"))).uri, "/fonts/figtree-latin-wght-normal.woff2");
-  for (const uri of ["/shared/site.js", "/shared/neon1.css.map", "/fonts/../index.html", "/css/site.css", "/index.html"]) assert.equal((await dev(devEvent(uri))).statusCode, 404, uri);
+  // Home-screen bookmarks fetch the touch icon without the dev cookie
+  for (const uri of ["/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"]) assert.notEqual((await dev(devEvent(uri))).statusCode, 404, uri);
+  for (const uri of ["/shared/site.js", "/shared/neon1.css.map", "/fonts/../index.html", "/css/site.css", "/index.html", "/apple-touch-icon.png.map"]) assert.equal((await dev(devEvent(uri))).statusCode, 404, uri);
 });
 
 test("dev: a signed-in device reaches the site, the portal, and the APIs", async () => {

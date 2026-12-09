@@ -15,7 +15,7 @@ import crypto from 'crypto';
 var GATE = "n1dev";
 var PREVIEW = "n1preview";
 // The files the not-found page loads, all public on neon1.tech
-var PAGE_FILES = /^\/(shared\/(neon1\.css|not-found\.css|not-found\.js|rain\.js)|fonts\/[a-z0-9-]+\.woff2|favicon[a-z0-9.-]*)$/;
+var PAGE_FILES = /^\/(shared\/(neon1\.css|not-found\.css|not-found\.js|rain\.js)|fonts\/[a-z0-9-]+\.woff2|favicon[a-z0-9.-]*|apple-touch-icon(-precomposed)?\.png)$/;
 // Branch preview names, as the dev deploy writes them (lowercase, digits, and dashes)
 var BRANCH = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
