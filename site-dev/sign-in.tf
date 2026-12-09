@@ -207,7 +207,7 @@ resource "aws_lambda_function" "dev_auth" {
   function_name    = "neon1-dev-auth"
   description      = "dev.neon1.tech sign-in for dev-access members"
   role             = aws_iam_role.dev_auth.arn
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   handler          = "index.handler"
   filename         = data.archive_file.dev_auth.output_path
   source_code_hash = data.archive_file.dev_auth.output_base64sha256

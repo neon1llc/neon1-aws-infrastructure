@@ -56,7 +56,7 @@ resource "aws_lambda_function" "dev_not_found" {
   function_name    = "neon1-dev-not-found"
   description      = "dev.neon1.tech: S3 errors become the not-found page with a 404"
   role             = aws_iam_role.dev_not_found.arn
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   handler          = "index.handler"
   filename         = data.archive_file.dev_not_found.output_path
   source_code_hash = data.archive_file.dev_not_found.output_base64sha256

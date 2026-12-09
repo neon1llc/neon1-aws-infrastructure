@@ -107,7 +107,7 @@ resource "aws_iam_role_policy" "uptime_alert" {
 resource "aws_lambda_function" "uptime_alert" {
   function_name    = "neon1-uptime-alert"
   role             = aws_iam_role.uptime_alert.arn
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   handler          = "index.handler"
   filename         = data.archive_file.uptime_alert.output_path
   source_code_hash = data.archive_file.uptime_alert.output_base64sha256
