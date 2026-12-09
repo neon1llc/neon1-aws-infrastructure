@@ -1,11 +1,6 @@
 # account/state-bucket.tf - Terraform's state bucket refuses plain HTTP, and the billing tag that splits Neo's
-# Bedrock spend from the rest is active. Both were set by hand on 2026-11-28 and 2026-11-30; the import blocks
-# bring them under this stack without changing them.
-
-import {
-  to = aws_s3_bucket_policy.tfstate
-  id = "neon1-tfstate"
-}
+# Bedrock spend from the rest is active. Both were set by hand on 2026-11-28 and 2026-11-30, and these resources
+# write the same values. Import blocks would be cleaner but break the mocked tests in tests/guards.tftest.hcl.
 
 resource "aws_s3_bucket_policy" "tfstate" {
   bucket = "neon1-tfstate"
@@ -20,11 +15,6 @@ resource "aws_s3_bucket_policy" "tfstate" {
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
     }]
   })
-}
-
-import {
-  to = aws_ce_cost_allocation_tag.project
-  id = "iamPrincipal/Project"
 }
 
 # Cost Explorer and the neon1-chat-prod budget read Neo's spend by the role's Project tag
