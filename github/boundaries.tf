@@ -108,7 +108,7 @@ data "aws_iam_policy_document" "boundary_portal" {
   }
 
   # Trin, the project assistant: its answering model (through its US profile) and the embedding model it
-  # searches an organization's own work with. Both are low-cost Amazon models; switching is a change here
+  # searches an organization's own work with (Qwen3 Next 80B and Titan Text Embeddings V2 by default); switching is a change here
   statement {
     sid       = "Trin"
     actions   = ["bedrock:InvokeModel"]
