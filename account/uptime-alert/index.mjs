@@ -1,5 +1,5 @@
-// account/uptime-alert/index.mjs - Turns the uptime alarm into a short email, sent through neon1-notify: a subject
-// that says what happened, one line, and a link to the site.
+// account/uptime-alert/index.mjs - Turns the uptime alarm into a short email, sent through neon1-notify in its card
+// with the neon1 logo: a subject that says what happened, one line, and a link to the site.
 
 import { CloudWatchClient, DescribeAlarmHistoryCommand } from "@aws-sdk/client-cloudwatch";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
@@ -18,12 +18,6 @@ async function wentDown(name) {
   const { AlarmHistoryItems = [] } = await cloudwatch.send(new DescribeAlarmHistoryCommand({ AlarmName: name, HistoryItemType: "StateUpdate", ScanBy: "TimestampDescending", MaxRecords: 20 }));
   return AlarmHistoryItems.find((i) => /to ALARM/.test(i.HistorySummary))?.Timestamp;
 }
-
-
-// The same light card as neon1's other mail, holding only the line and the link
-const page = (line) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"></head>
-<body style="margin:0;padding:20px 10px;font:16px/1.55 Figtree,-apple-system,'Segoe UI',Roboto,sans-serif">
-<p style="margin:0 0 12px">${line}</p><p style="margin:0"><a href="${SITE}">neon1.tech</a></p></body></html>`;
 
 
 // The notice for one alarm change, or nothing when there's no news (such as the first reading after setup)
@@ -46,7 +40,8 @@ export async function handler(event) {
     if (!mail) continue;
     const notice = {
       severity: mail.severity, title: mail.subject, text: mail.line, url: SITE, source: "uptime", dedupeKey: mail.key,
-      email: { subject: mail.subject, text: `${mail.line}\n${SITE}`, html: page(mail.line), to: process.env.RECIPIENTS.split(",") },
+      // No HTML of its own: neon1-notify sends its card, with the neon1 logo, under this subject
+      email: { subject: mail.subject, to: process.env.RECIPIENTS.split(",") },
     };
     const out = await lambda.send(new InvokeCommand({ FunctionName: process.env.NOTIFY_FUNCTION, Payload: Buffer.from(JSON.stringify(notice)) }));
     // A failed send throws, so SNS tries again
