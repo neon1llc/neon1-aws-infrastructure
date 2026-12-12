@@ -51,9 +51,9 @@ async function standbyNow() {
 }
 
 
-// The host that serves the screen: standby.neon1.tech, or dev.neon1.tech's own host in dev
+// The host that serves the screen: standby.neon1.tech, or standby-dev.neon1.tech behind the dev sign-in
 function standbyHost(host) {
-  return host === "dev.neon1.tech" ? host : "standby.neon1.tech";
+  return host === "standby-dev.neon1.tech" ? host : "standby.neon1.tech";
 }
 
 

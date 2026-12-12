@@ -7,7 +7,7 @@
 # The dev host and the AWS managed policies the behaviors use
 locals {
   host = "dev.${var.domain}"
-  # Redirects to the standby screen on the dev host (dev-gate.js), for testing the standby host's behavior
+  # Serves the standby screen itself behind the dev sign-in, for testing the standby host's behavior
   standby_host = "standby-dev.${var.domain}"
 
   # Same header values as the live site, so dev shows what production would

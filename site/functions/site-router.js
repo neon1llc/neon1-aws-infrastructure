@@ -77,9 +77,9 @@ async function standbyNow() {
 }
 
 
-// The host that serves the screen: standby.neon1.tech, or dev.neon1.tech's own host in dev
+// The host that serves the screen: standby.neon1.tech, or standby-dev.neon1.tech behind the dev sign-in
 function standbyHost(host) {
-  return host === "dev.neon1.tech" ? host : "standby.neon1.tech";
+  return host === "standby-dev.neon1.tech" ? host : "standby.neon1.tech";
 }
 
 
@@ -90,7 +90,7 @@ function toStandby(host, page) {
 
 
 // What the screens load, and what answers on any host while standby is on: .well-known is read by mail servers and scanners
-var STANDBY_FILES = /^\/(standby\/[a-z0-9.-]+|favicon[a-z0-9.-]*)$/;
+var STANDBY_FILES = /^\/(standby\/[a-z0-9._-]+|favicon[a-z0-9.-]*)$/;
 
 
 // The screen's file in the release for an address (with or without a final slash), or ""
@@ -106,15 +106,15 @@ async function handler(event) {
   var request = event.request;
   var uri = request.uri;
   var host = request.headers.host ? request.headers.host.value : "";
-  // The screen lives on standby.neon1.tech (and dev.neon1.tech): it and its files serve; on standby.neon1.tech anything else goes to it
+  // The screen lives on standby.neon1.tech (and standby-dev.neon1.tech behind the dev sign-in): it and its files serve; anything else there goes to it
   if (host === standbyHost(host)) {
     var screen = standbyFile(uri);
     if (screen) { request.uri = screen; return inRelease(request); }
     if (STANDBY_FILES.test(uri)) return inRelease(request);
-    if (host !== "dev.neon1.tech") return toStandby(host, "/0.02114327026183836867574769946219965694743118463914");
+    return toStandby(host, "/0.02114327026183836867574769946219965694743118463914");
   }
-  // Standby on: every other host and path goes to the screen, except what mail servers and scanners read
-  var page = await standbyNow();
+  // Standby on: every other host and path goes to the screen, except what mail servers and scanners read; dev has no switch
+  var page = host === "dev.neon1.tech" ? "" : await standbyNow();
   if (page && !(uri.indexOf("/.well-known/") === 0 && host !== "www.neon1.tech")) return toStandby(host, page);
   if (host === "www.neon1.tech") return toApex(request);
   // mta-sts.neon1.tech exists only for mail servers fetching the MTA-STS policy (RFC 8461)

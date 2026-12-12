@@ -1,23 +1,17 @@
 #!/usr/bin/env bash
 # scripts/standby.sh - Turns the standby screen on or off, or says whether it is on.
-# Usage: AWS_PROFILE=neon1 scripts/standby.sh on|off|status [dev]
+# Usage: AWS_PROFILE=neon1 scripts/standby.sh on|off|status 
 #
 # On sets the "standby" key to "on" in the key value stores that route neon1.tech: the site's release
-# store and the catchall's (prod), or the dev store (dev). Off deletes the key. Terraform owns the stores,
-# never their keys. Every address then goes to standby.neon1.tech/0.02114327026183836867574769946219965694743118463914 (dev: dev.neon1.tech).
+# store and the catchall's. Off deletes the key. Dev has no switch: standby-dev.neon1.tech shows the screen itself behind the dev sign-in. Terraform owns the stores,
+# never their keys. Every address then goes to standby.neon1.tech/0.02114327026183836867574769946219965694743118463914.
 
 set -euo pipefail
 
 action="${1:-status}"
-where="${2:-prod}"
+stores=(neon1-site-release neon1-catchall)
 
-case "$where" in
-  prod) stores=(neon1-site-release neon1-catchall) ;;
-  dev) stores=(neon1-site-dev) ;;
-  *) echo "usage: $0 on|off|status [dev]" >&2; exit 2 ;;
-esac
-
-case "$action" in on | off | status) ;; *) echo "usage: $0 on|off|status [dev]" >&2; exit 2 ;; esac
+case "$action" in on | off | status) ;; *) echo "usage: $0 on|off|status " >&2; exit 2 ;; esac
 
 for name in "${stores[@]}"; do
   arn=$(aws cloudfront list-key-value-stores --query "KeyValueStoreList.Items[?Name=='$name'].ARN | [0]" --output text)

@@ -268,9 +268,9 @@ test("standby: the screen and its files serve from the release on the standby ho
   assert.equal((await at("/0.02114327026183836867574769946219965694743118463914/")).uri, "/releases/0123456789ab/standby/index.html");
   assert.equal((await at("/standby/standby.css")).uri, "/releases/0123456789ab/standby/standby.css");
   for (const uri of ["/", "/1NEON/", "/knowledge/", "/nope"]) assert.equal((await at(uri)).headers.location.value, SCREEN, uri);
-  assert.equal((await at("/standby/formula.png")).uri, "/releases/0123456789ab/standby/formula.png");
+  assert.equal((await at("/standby/_")).uri, "/releases/0123456789ab/standby/_");
   // The apex has no such screen, and none of its files
-  assert.equal((await site(event("/standby/formula.png"))).statusCode, 404);
+  assert.equal((await site(event("/standby/_"))).statusCode, 404);
   assert.equal((await site(event("/standby/standby.css"))).statusCode, 404);
   assert.equal((await site(event("/0.02114327026183836867574769946219965694743118463914"))).uri, "/releases/0123456789ab/0.02114327026183836867574769946219965694743118463914");
 });
@@ -317,21 +317,22 @@ test("standby: the switch block is the same in the site router, the portal route
   assert.equal(block("catchall.js"), block("site-router.js"));
 });
 
-test("standby on dev: standby-dev redirects to the gated screen, and the dev host keeps working normally", async () => {
+test("standby on dev: standby-dev serves the screen itself behind the gate, and the dev host has no standby", async () => {
   const cookie = await signIn();
-  const ev = (uri, host) => ({ request: { uri, headers: { host: { value: host } }, querystring: {}, cookies: {} } });
-  assert.equal((await dev(ev("/anything?x", "standby-dev.neon1.tech"))).headers.location.value, "https://dev.neon1.tech/0.02114327026183836867574769946219965694743118463914");
-  // Behind the gate: closed without the cookie, the screen with it
-  assert.equal((await dev(devEvent("/0.02114327026183836867574769946219965694743118463914"))).statusCode, 404);
-  assert.equal((await dev(devEvent("/0.02114327026183836867574769946219965694743118463914", { cookies: { n1dev: cookie } }))).uri, "/releases/aaaaaaaaaaaa/standby/index.html");
+  const num = "/0.02114327026183836867574769946219965694743118463914";
+  const ev = (uri, host, cookies = {}) => ({ request: { uri, headers: { host: { value: host } }, querystring: {}, cookies: Object.fromEntries(Object.entries(cookies).map(([k, v]) => [k, { value: v }])) } });
+  // Closed without the cookie
+  assert.equal((await dev(ev(num, "standby-dev.neon1.tech"))).statusCode, 404);
+  // Signed in: the screen, its files, and any other path goes to it on the same host
+  assert.equal((await dev(ev(num, "standby-dev.neon1.tech", { n1dev: cookie }))).uri, "/releases/aaaaaaaaaaaa/standby/index.html");
+  assert.equal((await dev(ev("/standby/_", "standby-dev.neon1.tech", { n1dev: cookie }))).uri, "/releases/aaaaaaaaaaaa/standby/_");
+  assert.equal((await dev(ev("/knowledge/", "standby-dev.neon1.tech", { n1dev: cookie }))).headers.location.value, "https://standby-dev.neon1.tech" + num);
+  // The dev host is just the site: no redirect, and a switch in its store changes nothing
   assert.equal((await dev(devEvent("/", { cookies: { n1dev: cookie } }))).uri, "/releases/aaaaaaaaaaaa/index.html");
-  // Switch on in the dev store: the dev host goes to its own screen, which still serves
+  assert.notEqual((await dev(devEvent(num, { cookies: { n1dev: cookie } }))).uri, "/releases/aaaaaaaaaaaa/standby/index.html");
   devStore.standby = "on";
   try {
-    const r = await dev(devEvent("/knowledge/", { cookies: { n1dev: cookie } }));
-    assert.equal(r.headers.location.value, "https://dev.neon1.tech/0.02114327026183836867574769946219965694743118463914");
-    assert.equal((await dev(devEvent("/0.02114327026183836867574769946219965694743118463914", { cookies: { n1dev: cookie } }))).uri, "/releases/aaaaaaaaaaaa/standby/index.html");
-    assert.equal((await dev(devEvent("/standby/standby.js", { cookies: { n1dev: cookie } }))).uri, "/releases/aaaaaaaaaaaa/standby/standby.js");
+    assert.equal((await dev(devEvent("/knowledge/", { cookies: { n1dev: cookie } }))).uri.indexOf("/releases/aaaaaaaaaaaa/knowledge/"), 0);
   } finally { delete devStore.standby; }
 });
 

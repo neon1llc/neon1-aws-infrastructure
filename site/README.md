@@ -41,7 +41,7 @@ AWS_PROFILE=neon1 scripts/standby.sh status
 
 While it's on, the apex, `www`, `mta-sts`, and `/1NEON` redirect (302, never cached) to the screen, the unclaimed names in `catchall/` do the same from their own store (the script sets both), and `/1NEON/api/*` and `/chat/api/*` answer 503. `.well-known` (mail servers and scanners) and the MTA-STS policy file still answer. `auth.neon1.tech` is Cognito's own domain and can't redirect, and it has no page of its own to find. The value `on` picks the screen; another reason (say `/maintenance`) is a line in `standbyPage` and `standbyFile`, a page under neon1-site's `standby/`, and its name as the key's value.
 
-Before the first `on`: neon1-site's release with the `standby/` folder is live, and this stack is applied. `scripts/standby.sh on dev` and `standby-dev.neon1.tech` try it on dev first.
+Before the first `on`: neon1-site's release with the `standby/` folder is live, and this stack is applied. `standby-dev.neon1.tech` (behind the dev sign-in) shows the screen on dev, with no switch.
 
 ## Response headers
 
