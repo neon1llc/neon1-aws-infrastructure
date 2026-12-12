@@ -262,8 +262,20 @@ test("catchall: any address is the site's not-found page, and only the files it 
 
 const SCREEN = "https://standby.neon1.tech/0.02114327026183836867574769946219965694743118463914";
 
-test("standby: the screen and its files serve from the release on the standby host, other paths go to the default screen", async () => {
-  const at = (uri) => site(event(uri, { host: "standby.neon1.tech" }));
+test("standby off: the standby host has nothing, not the screen, its files, or a redirect", async () => {
+  for (const keys of [{}, { standby: "off" }, { standby: new Error("down") }]) {
+    const s = loadWith("site-router.js", { release: "0123456789ab", ...keys });
+    for (const uri of ["/0.02114327026183836867574769946219965694743118463914", "/standby/standby.css", "/standby/hall.webp", "/standby/_", "/favicon.ico", "/", "/knowledge/", "/nope"]) {
+      const r = await s(event(uri, { host: "standby.neon1.tech" }));
+      assert.equal(r.statusCode, 404, uri);
+      assert.equal(r.headers["cache-control"].value, "no-store");
+    }
+  }
+});
+
+test("standby on: the screen and its files serve from the release on the standby host, other paths go to the screen", async () => {
+  const on = loadWith("site-router.js", { release: "0123456789ab", standby: "on" });
+  const at = (uri) => on(event(uri, { host: "standby.neon1.tech" }));
   assert.equal((await at("/0.02114327026183836867574769946219965694743118463914")).uri, "/releases/0123456789ab/standby/index.html");
   assert.equal((await at("/0.02114327026183836867574769946219965694743118463914/")).uri, "/releases/0123456789ab/standby/index.html");
   assert.equal((await at("/standby/standby.css")).uri, "/releases/0123456789ab/standby/standby.css");

@@ -31,7 +31,7 @@ The portal's origin domains come from SSM parameters `/1neon/prod/app_bucket_dom
 
 ## Standby
 
-`standby.neon1.tech` is an alias on this distribution that serves the standby screen, a page in neon1-site's release at `/0.02114327026183836867574769946219965694743118463914`: the neon1 mark on off-black, and nothing else. It serves all the time. The `standby` key in the release store turns it on for every address:
+`standby.neon1.tech` is an alias on this distribution that serves the standby screen only while the switch is on (off, every address on it is not found), a page in neon1-site's release at `/0.02114327026183836867574769946219965694743118463914`: the neon1 mark on off-black, and nothing else. It serves all the time. The `standby` key in the release store turns it on for every address:
 
 ```bash
 AWS_PROFILE=neon1 scripts/standby.sh on        # every address goes to standby.neon1.tech/0.02114327026183836867574769946219965694743118463914
@@ -41,7 +41,7 @@ AWS_PROFILE=neon1 scripts/standby.sh status
 
 While it's on, the apex, `www`, `mta-sts`, and `/1NEON` redirect (302, never cached) to the screen, the unclaimed names in `catchall/` do the same from their own store (the script sets both), and `/1NEON/api/*` and `/chat/api/*` answer 503. `.well-known` (mail servers and scanners) and the MTA-STS policy file still answer. `auth.neon1.tech` is Cognito's own domain and can't redirect, and it has no page of its own to find. The value `on` picks the screen; another reason (say `/maintenance`) is a line in `standbyPage` and `standbyFile`, a page under neon1-site's `standby/`, and its name as the key's value.
 
-Before the first `on`: neon1-site's release with the `standby/` folder is live, and this stack is applied. `standby-dev.neon1.tech` (behind the dev sign-in) shows the screen on dev, with no switch.
+Before the first `on`: neon1-site's release with the `standby/` folder is live, and this stack is applied. `standby-dev.neon1.tech` (behind the dev sign-in) always shows the screen on dev, with no switch; it is where to look at the screen while production's is off.
 
 ## Response headers
 

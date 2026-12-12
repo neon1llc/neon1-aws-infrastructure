@@ -61,10 +61,13 @@ async function siteHandler(event) {
   var uri = request.uri;
   var host = request.headers.host ? request.headers.host.value : "";
   if (host === standbyHost(host)) {
+    var now = "/0.02114327026183836867574769946219965694743118463914";
+    if (host === "standby.neon1.tech") now = await standbyNow();
+    if (!now) return notFound();
     var screen = standbyFile(uri);
     if (screen) { request.uri = screen; return inRelease(request); }
     if (STANDBY_FILES.test(uri)) return inRelease(request);
-    return toStandby(host, "/0.02114327026183836867574769946219965694743118463914");
+    return toStandby(host, now);
   }
   var page = host === "dev.neon1.tech" ? "" : await standbyNow();
   if (page && !(uri.indexOf("/.well-known/") === 0 && host !== "www.neon1.tech")) return toStandby(host, page);
@@ -87,6 +90,9 @@ async function siteHandler(event) {
     request.uri = uri + "index.html";
     return inRelease(request);
   }
+  return notFound();
+}
+function notFound() {
   return {
     statusCode: 404,
     statusDescription: "Not Found",

@@ -106,12 +106,16 @@ async function handler(event) {
   var request = event.request;
   var uri = request.uri;
   var host = request.headers.host ? request.headers.host.value : "";
-  // The screen lives on standby.neon1.tech (and standby-dev.neon1.tech behind the dev sign-in): it and its files serve; anything else there goes to it
+  // The screen lives on standby.neon1.tech while the switch is on (and always on standby-dev.neon1.tech, behind the dev sign-in): it and its files serve; anything else there goes to it
   if (host === standbyHost(host)) {
+    // standby.neon1.tech has nothing while the switch is off; standby-dev always has the default screen
+    var now = "/0.02114327026183836867574769946219965694743118463914";
+    if (host === "standby.neon1.tech") now = await standbyNow();
+    if (!now) return notFound();
     var screen = standbyFile(uri);
     if (screen) { request.uri = screen; return inRelease(request); }
     if (STANDBY_FILES.test(uri)) return inRelease(request);
-    return toStandby(host, "/0.02114327026183836867574769946219965694743118463914");
+    return toStandby(host, now);
   }
   // Standby on: every other host and path goes to the screen, except what mail servers and scanners read; dev has no switch
   var page = host === "dev.neon1.tech" ? "" : await standbyNow();
@@ -147,6 +151,12 @@ async function handler(event) {
     request.uri = uri + "index.html";
     return inRelease(request);
   }
+  return notFound();
+}
+
+
+// The site's not-found page, never cached
+function notFound() {
   return {
     statusCode: 404,
     statusDescription: "Not Found",
