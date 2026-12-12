@@ -321,8 +321,8 @@ test("standby on dev: standby-dev serves the screen itself behind the gate, and 
   const cookie = await signIn();
   const num = "/0.02114327026183836867574769946219965694743118463914";
   const ev = (uri, host, cookies = {}) => ({ request: { uri, headers: { host: { value: host } }, querystring: {}, cookies: Object.fromEntries(Object.entries(cookies).map(([k, v]) => [k, { value: v }])) } });
-  // Closed without the cookie
-  assert.equal((await dev(ev(num, "standby-dev.neon1.tech"))).statusCode, 404);
+  // Without the cookie: sent to dev to be recognized, never served
+  assert.equal((await dev(ev(num, "standby-dev.neon1.tech"))).statusCode, 302);
   // Signed in: the screen, its files, and any other path goes to it on the same host
   assert.equal((await dev(ev(num, "standby-dev.neon1.tech", { n1dev: cookie }))).uri, "/releases/aaaaaaaaaaaa/standby/index.html");
   assert.equal((await dev(ev("/standby/_", "standby-dev.neon1.tech", { n1dev: cookie }))).uri, "/releases/aaaaaaaaaaaa/standby/_");
@@ -334,6 +334,28 @@ test("standby on dev: standby-dev serves the screen itself behind the gate, and 
   try {
     assert.equal((await dev(devEvent("/knowledge/", { cookies: { n1dev: cookie } }))).uri.indexOf("/releases/aaaaaaaaaaaa/knowledge/"), 0);
   } finally { delete devStore.standby; }
+});
+
+
+test("standby-dev: a dev sign-in carries over with a one-minute pass, and nothing else gets in", async () => {
+  const cookie = await signIn();
+  const ev = (uri, host, cookies = {}, qs = {}) => ({ request: { uri, headers: { host: { value: host } }, querystring: Object.fromEntries(Object.entries(qs).map(([k, v]) => [k, { value: v }])), cookies: Object.fromEntries(Object.entries(cookies).map(([k, v]) => [k, { value: v }])) } });
+  // No cookie on standby-dev: off to dev, which stays closed to the signed out
+  assert.equal((await dev(ev("/anything", "standby-dev.neon1.tech"))).headers.location.value, "https://dev.neon1.tech/__standby");
+  assert.equal((await dev(ev("/__standby", "dev.neon1.tech"))).statusCode, 404);
+  // Signed in on dev: back with a pass, which sets the same-expiry cookie and lands on the screen's host
+  const back = (await dev(ev("/__standby", "dev.neon1.tech", { n1dev: cookie }))).headers.location.value;
+  assert.match(back, /^https:\/\/standby-dev\.neon1\.tech\/__in\?t=\d+\.\d+\.[0-9a-f]{64}$/);
+  const r = await dev(ev("/__in", "standby-dev.neon1.tech", {}, { t: back.split("t=")[1] }));
+  assert.equal(r.statusCode, 302);
+  assert.equal(r.headers.location.value, "/");
+  assert.equal(r.cookies.n1dev.value, cookie);
+  assert.match(r.cookies.n1dev.attributes, /HttpOnly; Secure/);
+  // A forged, altered, or expired pass is not found
+  const [u, e, sig] = back.split("t=")[1].split(".");
+  for (const bad of ["", "x", `${u}.${Number(e) + 1}.${sig}`, `1.${e}.${sig}`, `${u}.${e}.${"0".repeat(64)}`]) {
+    assert.equal((await dev(ev("/__in", "standby-dev.neon1.tech", {}, { t: bad }))).statusCode, 404, bad);
+  }
 });
 
 

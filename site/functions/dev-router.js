@@ -163,12 +163,36 @@ async function releaseKey(request) {
   if (!BRANCH.test(b)) return "release";
   try { await kvs.get("branch:" + b); return "branch:" + b; } catch (e) { return "release"; }
 }
+var STANDBY_DEV = "standby-dev.neon1.tech";
+function pass(key, until, exp) {
+  return until + "." + exp + "." + crypto.createHmac("sha256", key).update("n1pass|" + until + "|" + exp).digest("hex");
+}
+function go(location, cookies) {
+  var r = { statusCode: 302, statusDescription: "Found", headers: { location: { value: location }, "cache-control": { value: "no-store" }, "x-robots-tag": { value: "noindex, nofollow" } } };
+  if (cookies) r.cookies = cookies;
+  return r;
+}
 async function handler(event) {
   var request = event.request;
   var uri = request.uri;
   var key = await sessionKey();
   var now = Math.floor(Date.now() / 1000);
-  if (key.length < 32 || !signedIn(request, key, now)) return PAGE_FILES.test(uri) ? siteHandler(event) : closed();
+  var host = request.headers.host ? request.headers.host.value : "";
+  if (key.length < 32 || !signedIn(request, key, now)) {
+    if (PAGE_FILES.test(uri)) return siteHandler(event);
+    if (host !== STANDBY_DEV || key.length < 32) return closed();
+    if (uri !== "/__in") return go("https://dev.neon1.tech/__standby");
+    var t = param(request, "t").split(".");
+    var until = parseInt(t[0], 10), exp = parseInt(t[1], 10);
+    if (!(until > now && exp > now) || t.join(".") !== pass(key, until, exp)) return closed();
+    var c = {};
+    c[GATE] = { value: sign(key, exp), attributes: "Max-Age=" + (exp - now) + "; Path=/; HttpOnly; Secure; SameSite=Lax" };
+    return go("/", c);
+  }
+  if (uri === "/__standby" && host !== STANDBY_DEV) {
+    var mine = parseInt(request.cookies[GATE].value.split(".")[0], 10);
+    return go("https://" + STANDBY_DEV + "/__in?t=" + pass(key, now + 60, mine));
+  }
   if (uri === "/__signout") return home(GATE, "", "");
   if (uri === "/__preview") {
     var b = param(request, "b");
