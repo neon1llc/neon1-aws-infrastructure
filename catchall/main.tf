@@ -25,6 +25,16 @@ resource "aws_cloudfront_function" "catchall" {
   comment = "Unclaimed neon1.tech names: the not-found page"
   publish = true
   code    = file("${path.module}/../site/functions/catchall.js")
+
+  key_value_store_associations = [aws_cloudfront_key_value_store.catchall.arn]
+}
+
+
+# The standby switch for these names: the "standby" key, set by hand with the site's (scripts/standby.sh).
+# Terraform owns the store, never its keys
+resource "aws_cloudfront_key_value_store" "catchall" {
+  name    = "neon1-catchall"
+  comment = "Standby switch for unclaimed neon1.tech names"
 }
 
 

@@ -61,11 +61,61 @@ function toApex(request) {
 }
 
 
-// www (and mta-sts, beyond its policy) goes to the apex; "/" and anything with a file extension go to S3; /faqs redirects; knowledge and blog folders and the report-a-bug page serve their pages; every other path is not found
+// The standby switch: the "standby" key in the release store names the one screen every address goes to.
+// "on" is the logo alone, at /0.02114327026183836867574769946219965694743118463914; no key, or any other value, is off. A new reason (say
+// /maintenance) is a line here and in standbyFile, a page under standby/, and its name as the key's value.
+// site-router.js, portal-router.js, and catchall.js carry this same block, and a test checks they match
+function standbyPage(v) {
+  if (v === "on") return "/0.02114327026183836867574769946219965694743118463914";
+  return "";
+}
+
+
+// The screen to show now, or "" when standby is off or the store can't answer
+async function standbyNow() {
+  try { return standbyPage(await kvs.get("standby")); } catch (e) { return ""; }
+}
+
+
+// The host that serves the screen: standby.neon1.tech, or dev.neon1.tech's own host in dev
+function standbyHost(host) {
+  return host === "dev.neon1.tech" ? host : "standby.neon1.tech";
+}
+
+
+// A temporary redirect to a screen, never cached
+function toStandby(host, page) {
+  return { statusCode: 302, statusDescription: "Found", headers: { location: { value: "https://" + standbyHost(host) + page }, "cache-control": { value: "no-store" } } };
+}
+
+
+// What the screens load, and what answers on any host while standby is on: .well-known is read by mail servers and scanners
+var STANDBY_FILES = /^\/(standby\/[a-z0-9.-]+|favicon[a-z0-9.-]*)$/;
+
+
+// The screen's file in the release for an address (with or without a final slash), or ""
+function standbyFile(uri) {
+  var p = uri.length > 1 && uri.charAt(uri.length - 1) === "/" ? uri.slice(0, -1) : uri;
+  if (p === "/0.02114327026183836867574769946219965694743118463914") return "/standby/index.html";
+  return "";
+}
+
+
+// standby switch first; www (and mta-sts, beyond its policy) goes to the apex; "/" and anything with a file extension go to S3; /faqs redirects; knowledge and blog folders and the report-a-bug page serve their pages; every other path is not found
 async function handler(event) {
   var request = event.request;
   var uri = request.uri;
   var host = request.headers.host ? request.headers.host.value : "";
+  // The screen lives on standby.neon1.tech (and dev.neon1.tech): it and its files serve; on standby.neon1.tech anything else goes to it
+  if (host === standbyHost(host)) {
+    var screen = standbyFile(uri);
+    if (screen) { request.uri = screen; return inRelease(request); }
+    if (STANDBY_FILES.test(uri)) return inRelease(request);
+    if (host !== "dev.neon1.tech") return toStandby(host, "/0.02114327026183836867574769946219965694743118463914");
+  }
+  // Standby on: every other host and path goes to the screen, except what mail servers and scanners read
+  var page = await standbyNow();
+  if (page && !(uri.indexOf("/.well-known/") === 0 && host !== "www.neon1.tech")) return toStandby(host, page);
   if (host === "www.neon1.tech") return toApex(request);
   // mta-sts.neon1.tech exists only for mail servers fetching the MTA-STS policy (RFC 8461)
   if (host === "mta-sts.neon1.tech") return uri === "/.well-known/mta-sts.txt" ? request : toApex(request);

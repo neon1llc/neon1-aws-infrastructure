@@ -83,11 +83,19 @@ async function releaseKey(request) {
 }
 
 
+// standby-dev.neon1.tech sends every path to the standby page on dev.neon1.tech, where the gate applies
+// as anywhere else there; the redirect itself says nothing a signed-out visitor could use
+function standbyDev() {
+  return { statusCode: 302, statusDescription: "Found", headers: { location: { value: "https://dev.neon1.tech/0.02114327026183836867574769946219965694743118463914" }, "cache-control": { value: "no-store" }, "x-robots-tag": { value: "noindex, nofollow" } } };
+}
+
+
 // Gate first (sign-in itself never reaches here: /__signin and /__auth run dev-auth.mjs), then the APIs pass straight through, /1NEON gets the portal's routing, and everything
 // else the site's, from the chosen release
 async function handler(event) {
   var request = event.request;
   var uri = request.uri;
+  if (request.headers.host && request.headers.host.value === "standby-dev.neon1.tech") return standbyDev();
   var key = await sessionKey();
   var now = Math.floor(Date.now() / 1000);
   if (key.length < 32 || !signedIn(request, key, now)) return PAGE_FILES.test(uri) ? siteHandler(event) : closed();

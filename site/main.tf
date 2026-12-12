@@ -8,6 +8,8 @@ locals {
 
   # Mail servers fetch the MTA-STS policy from this host (RFC 8461); the routers serve it nothing else
   mta_sts = "mta-sts.${var.domain}"
+  # Where every address goes while the standby switch is on, and the one place its screens live
+  standby = "standby.${var.domain}"
 
   # Response headers both the site and the portal send. HSTS is a host-wide policy, so the
   # two must agree; every *.neon1.tech host already serves HTTPS (auth is Cognito's CloudFront).
@@ -166,7 +168,7 @@ resource "aws_cloudfront_distribution" "site" {
   comment             = "neon1 website distribution — S3 private origin behind CloudFront"
   default_root_object = "index.html"
   price_class         = "PriceClass_100" # US/EU edges: cheapest tier that fits the audience
-  aliases             = [var.domain, local.www, local.mta_sts]
+  aliases             = [var.domain, local.www, local.mta_sts, local.standby]
   is_ipv6_enabled     = true
   http_version        = "http2" # HTTP/2 only: HTTP/3 was linked to DuckDuckGo on iPhone reporting "network connection was lost", and visitors see no difference
 
@@ -259,6 +261,12 @@ resource "aws_cloudfront_distribution" "site" {
     cache_policy_id            = local.caching_disabled_policy
     origin_request_policy_id   = aws_cloudfront_origin_request_policy.chat.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.site.id
+
+    # 503 while the standby switch is on
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.standby_guard.arn
+    }
   }
 
   # API first: never cached, every method, cookies and query strings forwarded
@@ -272,6 +280,12 @@ resource "aws_cloudfront_distribution" "site" {
     cache_policy_id            = local.caching_disabled_policy
     origin_request_policy_id   = aws_cloudfront_origin_request_policy.portal_api.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.portal.id
+
+    # 503 while the standby switch is on
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.standby_guard.arn
+    }
   }
 
   # The portal app: cached static files, app routes rewritten to its shell
@@ -315,7 +329,7 @@ resource "aws_cloudfront_distribution" "site" {
 
 resource "aws_route53_record" "alias" {
   for_each = {
-    for pair in setproduct([var.domain, local.www, local.mta_sts], ["A", "AAAA"]) : "${pair[0]}-${pair[1]}" => pair
+    for pair in setproduct([var.domain, local.www, local.mta_sts, local.standby], ["A", "AAAA"]) : "${pair[0]}-${pair[1]}" => pair
   }
 
   zone_id = var.zone_id
@@ -365,6 +379,21 @@ resource "aws_cloudfront_function" "portal_router" {
   comment = "1NEON: www to the apex, /1NEON -> /1NEON/, app routes render the shell"
   publish = true
   code    = file("${path.module}/functions/portal-router.js")
+
+  # Reads the standby switch from the site's release store
+  key_value_store_associations = [aws_cloudfront_key_value_store.site_release.arn]
+}
+
+
+# The two APIs answer 503 while the standby switch is on; no other routing
+resource "aws_cloudfront_function" "standby_guard" {
+  name    = "neon1-standby-guard"
+  runtime = "cloudfront-js-2.0"
+  comment = "The APIs: 503 while standby is on"
+  publish = true
+  code    = file("${path.module}/functions/standby-guard.js")
+
+  key_value_store_associations = [aws_cloudfront_key_value_store.site_release.arn]
 }
 
 

@@ -7,6 +7,8 @@
 # The dev host and the AWS managed policies the behaviors use
 locals {
   host = "dev.${var.domain}"
+  # Redirects to the standby screen on the dev host (dev-gate.js), for testing the standby host's behavior
+  standby_host = "standby-dev.${var.domain}"
 
   # Same header values as the live site, so dev shows what production would
   hsts_max_age     = 63072000
@@ -273,7 +275,7 @@ resource "aws_cloudfront_distribution" "dev" {
   comment             = "dev.neon1.tech: private preview of neon1.tech"
   default_root_object = "index.html"
   price_class         = "PriceClass_100"
-  aliases             = [local.host]
+  aliases             = [local.host, local.standby_host]
   is_ipv6_enabled     = true
   http_version        = "http2"
 
@@ -455,15 +457,17 @@ resource "aws_cloudfront_distribution" "dev" {
 }
 
 
-# --- DNS: dev.neon1.tech (A + AAAA) ---
+# --- DNS: dev.neon1.tech and standby-dev.neon1.tech (A + AAAA) ---
 
 
 resource "aws_route53_record" "dev" {
-  for_each = toset(["A", "AAAA"])
+  for_each = {
+    for pair in setproduct([local.host, local.standby_host], ["A", "AAAA"]) : "${pair[0]}-${pair[1]}" => pair
+  }
 
   zone_id = var.zone_id
-  name    = local.host
-  type    = each.key
+  name    = each.value[0]
+  type    = each.value[1]
 
   alias {
     name                   = aws_cloudfront_distribution.dev.domain_name

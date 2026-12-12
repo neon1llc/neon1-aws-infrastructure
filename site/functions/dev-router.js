@@ -37,10 +37,37 @@ function redirect(location) {
 function toApex(request) {
   return redirect("https://neon1.tech" + request.uri + query(request));
 }
+function standbyPage(v) {
+  if (v === "on") return "/0.02114327026183836867574769946219965694743118463914";
+  return "";
+}
+async function standbyNow() {
+  try { return standbyPage(await kvs.get("standby")); } catch (e) { return ""; }
+}
+function standbyHost(host) {
+  return host === "dev.neon1.tech" ? host : "standby.neon1.tech";
+}
+function toStandby(host, page) {
+  return { statusCode: 302, statusDescription: "Found", headers: { location: { value: "https://" + standbyHost(host) + page }, "cache-control": { value: "no-store" } } };
+}
+var STANDBY_FILES = /^\/(standby\/[a-z0-9.-]+|favicon[a-z0-9.-]*)$/;
+function standbyFile(uri) {
+  var p = uri.length > 1 && uri.charAt(uri.length - 1) === "/" ? uri.slice(0, -1) : uri;
+  if (p === "/0.02114327026183836867574769946219965694743118463914") return "/standby/index.html";
+  return "";
+}
 async function siteHandler(event) {
   var request = event.request;
   var uri = request.uri;
   var host = request.headers.host ? request.headers.host.value : "";
+  if (host === standbyHost(host)) {
+    var screen = standbyFile(uri);
+    if (screen) { request.uri = screen; return inRelease(request); }
+    if (STANDBY_FILES.test(uri)) return inRelease(request);
+    if (host !== "dev.neon1.tech") return toStandby(host, "/0.02114327026183836867574769946219965694743118463914");
+  }
+  var page = await standbyNow();
+  if (page && !(uri.indexOf("/.well-known/") === 0 && host !== "www.neon1.tech")) return toStandby(host, page);
   if (host === "www.neon1.tech") return toApex(request);
   if (host === "mta-sts.neon1.tech") return uri === "/.well-known/mta-sts.txt" ? request : toApex(request);
   var moved = /^\/knowledge\/(company\/(capabilities|contact|pricing|process|publishing-client-work)|services\/services|policies\/service-agreement)(\/.*)?$/.exec(uri);
@@ -70,10 +97,13 @@ async function siteHandler(event) {
     body: { encoding: "text", data: NOT_FOUND },
   };
 }
-function portalHandler(event) {
+var kvs = cf.kvs();
+async function portalHandler(event) {
   var request = event.request;
   var uri = request.uri;
   var host = request.headers.host ? request.headers.host.value : "";
+  var page = await standbyNow();
+  if (page) return toStandby(host, page);
   if (host === "www.neon1.tech" || host === "mta-sts.neon1.tech") return redirect("https://neon1.tech" + uri + query(request));
   if (uri === "/1NEON") return redirect("/1NEON/" + query(request));
   if (uri.indexOf("/1NEON/") !== 0) {
@@ -133,9 +163,13 @@ async function releaseKey(request) {
   if (!BRANCH.test(b)) return "release";
   try { await kvs.get("branch:" + b); return "branch:" + b; } catch (e) { return "release"; }
 }
+function standbyDev() {
+  return { statusCode: 302, statusDescription: "Found", headers: { location: { value: "https://dev.neon1.tech/0.02114327026183836867574769946219965694743118463914" }, "cache-control": { value: "no-store" }, "x-robots-tag": { value: "noindex, nofollow" } } };
+}
 async function handler(event) {
   var request = event.request;
   var uri = request.uri;
+  if (request.headers.host && request.headers.host.value === "standby-dev.neon1.tech") return standbyDev();
   var key = await sessionKey();
   var now = Math.floor(Date.now() / 1000);
   if (key.length < 32 || !signedIn(request, key, now)) return PAGE_FILES.test(uri) ? siteHandler(event) : closed();
