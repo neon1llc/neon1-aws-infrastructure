@@ -47,7 +47,7 @@ function standbyPage(v) {
 
 // The screen to show now, or "" when standby is off or the store can't answer
 async function standbyNow() {
-  try { return standbyPage(await kvs.get("standby")); } catch (e) { return ""; }
+  try { var v = await kvs.get("standby"); return standbyPage(v); } catch (e) { return ""; }
 }
 
 

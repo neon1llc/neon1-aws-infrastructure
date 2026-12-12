@@ -461,13 +461,26 @@ resource "aws_cloudfront_distribution" "dev" {
 
 
 resource "aws_route53_record" "dev" {
-  for_each = {
-    for pair in setproduct([local.host, local.standby_host], ["A", "AAAA"]) : "${pair[0]}-${pair[1]}" => pair
-  }
+  for_each = toset(["A", "AAAA"])
 
   zone_id = var.zone_id
-  name    = each.value[0]
-  type    = each.value[1]
+  name    = local.host
+  type    = each.key
+
+  alias {
+    name                   = aws_cloudfront_distribution.dev.domain_name
+    zone_id                = aws_cloudfront_distribution.dev.hosted_zone_id
+    evaluate_target_health = false
+  }
+}
+
+
+resource "aws_route53_record" "standby_dev" {
+  for_each = toset(["A", "AAAA"])
+
+  zone_id = var.zone_id
+  name    = local.standby_host
+  type    = each.key
 
   alias {
     name                   = aws_cloudfront_distribution.dev.domain_name

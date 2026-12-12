@@ -42,7 +42,7 @@ function standbyPage(v) {
   return "";
 }
 async function standbyNow() {
-  try { return standbyPage(await kvs.get("standby")); } catch (e) { return ""; }
+  try { var v = await kvs.get("standby"); return standbyPage(v); } catch (e) { return ""; }
 }
 function standbyHost(host) {
   return host === "dev.neon1.tech" ? host : "standby.neon1.tech";
