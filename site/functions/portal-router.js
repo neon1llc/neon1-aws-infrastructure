@@ -3,6 +3,8 @@
 // The portal is exactly /1NEON and /1NEON/*; the behavior's /1NEON* pattern also catches paths like
 // /1NEONx, which are not the portal and get the not-found page.
 
+import cf from 'cloudfront';
+
 
 // The site's not-found page (the same as site-router.js's; a test checks)
 var NOT_FOUND = '<!doctype html><html lang="en"><head><meta charset="utf-8">' +

@@ -364,3 +364,13 @@ test("the functions never put await inside a call's arguments, which CloudFront 
     assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), /\(\s*await /, f);
   }
 });
+
+
+// CloudFront has no global `cf`: a function that reads the store must import it, or every request it
+// handles fails. The fake above hides a missing import, so the files are read as text here
+test("every function that reads the store imports cloudfront", () => {
+  for (const name of ["site-router", "portal-router", "catchall", "standby-guard", "dev-router"]) {
+    const code = readFileSync(new URL(`../${name}.js`, import.meta.url), "utf8");
+    if (/\bcf\.kvs\(/.test(code)) assert.match(code, /^import cf from 'cloudfront';$/m, `${name}.js uses cf without importing it`);
+  }
+});
