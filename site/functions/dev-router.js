@@ -72,7 +72,7 @@ async function siteHandler(event) {
   if (host === "mta-sts.neon1.tech") return uri === "/.well-known/mta-sts.txt" ? request : toApex(request);
   var moved = /^\/knowledge\/(company\/(capabilities|contact|pricing|process|publishing-client-work)|services\/services|policies\/service-agreement)(\/.*)?$/.exec(uri);
   if (moved) return redirect("/knowledge/engagement/" + moved[1].split("/").pop() + (moved[3] || "/") + query(request));
-  if (uri === "/" || uri.lastIndexOf(".") > uri.lastIndexOf("/")) return inRelease(request);
+  if (uri === "/" || (uri.lastIndexOf(".") > uri.lastIndexOf("/") && uri.indexOf("/standby/") !== 0)) return inRelease(request);
   if (uri === "/faqs" || uri === "/faqs/") return redirect("/knowledge/faq/working-with-neon1/");
   if (uri === "/report-bug" || uri === "/report-bug/" || uri === "/feedback" || uri === "/feedback/") {
     if (uri.charAt(uri.length - 1) !== "/") return redirect(uri + "/" + query(request));

@@ -123,7 +123,8 @@ async function handler(event) {
   // final slash, goes to the new one. A trailing file name (neon1-contact.pdf) is kept, since the short names did not change
   var moved = /^\/knowledge\/(company\/(capabilities|contact|pricing|process|publishing-client-work)|services\/services|policies\/service-agreement)(\/.*)?$/.exec(uri);
   if (moved) return redirect("/knowledge/engagement/" + moved[1].split("/").pop() + (moved[3] || "/") + query(request));
-  if (uri === "/" || uri.lastIndexOf(".") > uri.lastIndexOf("/")) return inRelease(request);
+  // The screen's own files belong to the standby host: here they are not found
+  if (uri === "/" || (uri.lastIndexOf(".") > uri.lastIndexOf("/") && uri.indexOf("/standby/") !== 0)) return inRelease(request);
   // neon1.tech/faqs, like neon1.tech/1NEON/faqs: the full questions live in the knowledge center
   if (uri === "/faqs" || uri === "/faqs/") return redirect("/knowledge/faq/working-with-neon1/");
   // The report-a-bug page is one folder page, /report-bug/ (neon1-site's scripts/report-bug.mjs): the same rule, without the folder's other paths

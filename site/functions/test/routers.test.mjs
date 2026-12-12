@@ -268,7 +268,10 @@ test("standby: the screen and its files serve from the release on the standby ho
   assert.equal((await at("/0.02114327026183836867574769946219965694743118463914/")).uri, "/releases/0123456789ab/standby/index.html");
   assert.equal((await at("/standby/standby.css")).uri, "/releases/0123456789ab/standby/standby.css");
   for (const uri of ["/", "/1NEON/", "/knowledge/", "/nope"]) assert.equal((await at(uri)).headers.location.value, SCREEN, uri);
-  // The apex has no such screen
+  assert.equal((await at("/standby/formula.png")).uri, "/releases/0123456789ab/standby/formula.png");
+  // The apex has no such screen, and none of its files
+  assert.equal((await site(event("/standby/formula.png"))).statusCode, 404);
+  assert.equal((await site(event("/standby/standby.css"))).statusCode, 404);
   assert.equal((await site(event("/0.02114327026183836867574769946219965694743118463914"))).uri, "/releases/0123456789ab/0.02114327026183836867574769946219965694743118463914");
 });
 
