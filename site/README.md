@@ -29,6 +29,20 @@ The portal's origin domains come from SSM parameters `/1neon/prod/app_bucket_dom
 
 `mta-sts.neon1.tech` is an alias on the same distribution, covered by the wildcard certificate. Both routers send every path on it except `/.well-known/mta-sts.txt` to the apex, so it serves only the MTA-STS policy (from neon1-site). The `_mta-sts` record that versions the policy is in `dns/`.
 
+## Standby
+
+`standby.neon1.tech` is an alias on this distribution that serves the standby screen, a page in neon1-site's release at `/0.02114327026183836867574769946219965694743118463914`: the neon1 mark on off-black, and nothing else. It serves all the time. The `standby` key in the release store turns it on for every address:
+
+```bash
+AWS_PROFILE=neon1 scripts/standby.sh on        # every address goes to standby.neon1.tech/0.02114327026183836867574769946219965694743118463914
+AWS_PROFILE=neon1 scripts/standby.sh off
+AWS_PROFILE=neon1 scripts/standby.sh status
+```
+
+While it's on, the apex, `www`, `mta-sts`, and `/1NEON` redirect (302, never cached) to the screen, the unclaimed names in `catchall/` do the same from their own store (the script sets both), and `/1NEON/api/*` and `/chat/api/*` answer 503. `.well-known` (mail servers and scanners) and the MTA-STS policy file still answer. `auth.neon1.tech` is Cognito's own domain and can't redirect, and it has no page of its own to find. The value `on` picks the screen; another reason (say `/maintenance`) is a line in `standbyPage` and `standbyFile`, a page under neon1-site's `standby/`, and its name as the key's value.
+
+Before the first `on`: neon1-site's release with the `standby/` folder is live, and this stack is applied. `standby-dev.neon1.tech` (behind the dev sign-in) shows the screen on dev, with no switch.
+
 ## Response headers
 
 The site (`neon1-site-headers`) and the portal (`neon1-1neon-headers`) each send a Content Security Policy, two-year HSTS with subdomains and preload (neon1.tech is on browsers' preload lists, so every subdomain must keep serving HTTPS), `nosniff`, `DENY` framing, a strict referrer policy, and a Permissions-Policy that turns off device and payment access. The HSTS and Permissions-Policy values are shared locals, because HSTS applies to the whole host. The site's policy allows only same-origin scripts, styles, fonts, and connections, plus `data:` images, so neon1-site has no inline scripts or styles.

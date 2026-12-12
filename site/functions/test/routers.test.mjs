@@ -238,14 +238,129 @@ test("site router: documents that moved to the Engagement shelf redirect, page a
 // --- catchall.js: every name no other distribution claims ---
 
 
+/** A function file loaded with its own fake store (key -> value) */
+function loadWith(name, keys) {
+  const cf = { kvs: () => ({ get: async (key) => { const v = keys[key]; if (v === undefined) throw new Error("not found"); return v; } }) };
+  const ctx = { cf };
+  vm.runInNewContext(readFileSync(new URL(`../${name}`, import.meta.url), "utf8").replace(/^import .*$/gm, ""), ctx);
+  return ctx.handler;
+}
+
 test("catchall: any address is the site's not-found page, and only the files it loads pass", async () => {
-  const code = readFileSync(new URL("../catchall.js", import.meta.url), "utf8");
-  const catchall = new Function(code + "\nreturn handler;")();
+  const catchall = loadWith("catchall.js", {});
   const page = (await site(event("/nope"))).body.data;
   for (const uri of ["/", "/1NEON/api/me", "/index.html", "/.env", "/shared/site.js"]) {
-    const r = catchall(event(uri, { host: "test.neon1.tech" }));
+    const r = await catchall(event(uri, { host: "test.neon1.tech" }));
     assert.equal(r.statusCode, 404, uri);
     assert.equal(r.body.data, page, uri);
   }
-  assert.equal(catchall(event("/shared/not-found.css", { host: "test.neon1.tech" })).uri, "/shared/not-found.css");
+  assert.equal((await catchall(event("/shared/not-found.css", { host: "test.neon1.tech" }))).uri, "/shared/not-found.css");
+});
+
+
+// --- The standby switch: the "standby" key in each store ---
+
+const SCREEN = "https://standby.neon1.tech/0.02114327026183836867574769946219965694743118463914";
+
+test("standby: the screen and its files serve from the release on the standby host, other paths go to the default screen", async () => {
+  const at = (uri) => site(event(uri, { host: "standby.neon1.tech" }));
+  assert.equal((await at("/0.02114327026183836867574769946219965694743118463914")).uri, "/releases/0123456789ab/standby/index.html");
+  assert.equal((await at("/0.02114327026183836867574769946219965694743118463914/")).uri, "/releases/0123456789ab/standby/index.html");
+  assert.equal((await at("/standby/standby.css")).uri, "/releases/0123456789ab/standby/standby.css");
+  for (const uri of ["/", "/1NEON/", "/knowledge/", "/nope"]) assert.equal((await at(uri)).headers.location.value, SCREEN, uri);
+  assert.equal((await at("/standby/_")).uri, "/releases/0123456789ab/standby/_");
+  // The apex has no such screen, and none of its files
+  assert.equal((await site(event("/standby/_"))).statusCode, 404);
+  assert.equal((await site(event("/standby/standby.css"))).statusCode, 404);
+  assert.equal((await site(event("/0.02114327026183836867574769946219965694743118463914"))).uri, "/releases/0123456789ab/0.02114327026183836867574769946219965694743118463914");
+});
+
+test("standby on: every host and path goes to the screen, except .well-known and the mta-sts policy", async () => {
+  for (const [v, page] of [["on", "/0.02114327026183836867574769946219965694743118463914"]]) {
+    const s = loadWith("site-router.js", { release: "0123456789ab", standby: v });
+    for (const [uri, host] of [["/", "neon1.tech"], ["/knowledge/x/", "neon1.tech"], ["/a.png", "neon1.tech"], ["/", "www.neon1.tech"], ["/x", "mta-sts.neon1.tech"], ["/.well-known/x", "www.neon1.tech"]]) {
+      const r = await s(event(uri, { host }));
+      assert.equal(r.statusCode, 302, `${v} ${host}${uri}`);
+      assert.equal(r.headers.location.value, "https://standby.neon1.tech" + page);
+      assert.equal(r.headers["cache-control"].value, "no-store");
+    }
+    assert.equal((await s(event("/.well-known/security.txt"))).uri, "/.well-known/security.txt");
+    assert.equal((await s(event("/.well-known/mta-sts.txt", { host: "mta-sts.neon1.tech" }))).uri, "/.well-known/mta-sts.txt");
+    // The screens themselves keep serving
+    assert.equal((await s(event(page, { host: "standby.neon1.tech" }))).uri.startsWith("/releases/"), true);
+    // The portal, the unclaimed names, and the APIs follow
+    const p = loadWith("portal-router.js", { standby: v });
+    assert.equal((await p(event("/1NEON/me"))).headers.location.value, "https://standby.neon1.tech" + page);
+    const c = loadWith("catchall.js", { standby: v });
+    assert.equal((await c(event("/x", { host: "admin.neon1.tech" }))).headers.location.value, "https://standby.neon1.tech" + page);
+    const g = loadWith("standby-guard.js", { standby: v });
+    assert.equal((await g(event("/1NEON/api/me"))).statusCode, 503);
+  }
+});
+
+test("standby off: no key, an unknown value, or a failed read changes nothing", async () => {
+  for (const keys of [{}, { standby: "off" }, { standby: "" }, { standby: "ON" }, { standby: new Error("down") }]) {
+    const k = { release: "0123456789ab", ...keys };
+    for (const [file, e, expect] of [
+      ["site-router.js", event("/"), (r) => r.uri === "/releases/0123456789ab/index.html"],
+      ["portal-router.js", event("/1NEON/me"), (r) => r.uri === "/1NEON/index.html"],
+      ["catchall.js", event("/x", { host: "t.neon1.tech" }), (r) => r.statusCode === 404],
+      ["standby-guard.js", event("/1NEON/api/me"), (r) => r.uri === "/1NEON/api/me"],
+    ]) assert.ok(expect(await loadWith(file, k)(e)), `${file} ${JSON.stringify(keys)}`);
+  }
+});
+
+test("standby: the switch block is the same in the site router, the portal router, and the catchall", () => {
+  const block = (f) => /\/\/ The standby switch:[\s\S]*?\n\/\/ A temporary redirect[\s\S]*?\n}\n/.exec(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"))?.[0];
+  assert.ok(block("site-router.js"));
+  assert.equal(block("portal-router.js"), block("site-router.js"));
+  assert.equal(block("catchall.js"), block("site-router.js"));
+});
+
+test("standby on dev: standby-dev serves the screen itself behind the gate, and the dev host has no standby", async () => {
+  const cookie = await signIn();
+  const num = "/0.02114327026183836867574769946219965694743118463914";
+  const ev = (uri, host, cookies = {}) => ({ request: { uri, headers: { host: { value: host } }, querystring: {}, cookies: Object.fromEntries(Object.entries(cookies).map(([k, v]) => [k, { value: v }])) } });
+  // Without the cookie: sent to dev to be recognized, never served
+  assert.equal((await dev(ev(num, "standby-dev.neon1.tech"))).statusCode, 302);
+  // Signed in: the screen, its files, and any other path goes to it on the same host
+  assert.equal((await dev(ev(num, "standby-dev.neon1.tech", { n1dev: cookie }))).uri, "/releases/aaaaaaaaaaaa/standby/index.html");
+  assert.equal((await dev(ev("/standby/_", "standby-dev.neon1.tech", { n1dev: cookie }))).uri, "/releases/aaaaaaaaaaaa/standby/_");
+  assert.equal((await dev(ev("/knowledge/", "standby-dev.neon1.tech", { n1dev: cookie }))).headers.location.value, "https://standby-dev.neon1.tech" + num);
+  // The dev host is just the site: no redirect, and a switch in its store changes nothing
+  assert.equal((await dev(devEvent("/", { cookies: { n1dev: cookie } }))).uri, "/releases/aaaaaaaaaaaa/index.html");
+  assert.notEqual((await dev(devEvent(num, { cookies: { n1dev: cookie } }))).uri, "/releases/aaaaaaaaaaaa/standby/index.html");
+  devStore.standby = "on";
+  try {
+    assert.equal((await dev(devEvent("/knowledge/", { cookies: { n1dev: cookie } }))).uri.indexOf("/releases/aaaaaaaaaaaa/knowledge/"), 0);
+  } finally { delete devStore.standby; }
+});
+
+
+test("standby-dev: a dev sign-in carries over with a one-minute pass, and nothing else gets in", async () => {
+  const cookie = await signIn();
+  const ev = (uri, host, cookies = {}, qs = {}) => ({ request: { uri, headers: { host: { value: host } }, querystring: Object.fromEntries(Object.entries(qs).map(([k, v]) => [k, { value: v }])), cookies: Object.fromEntries(Object.entries(cookies).map(([k, v]) => [k, { value: v }])) } });
+  // No cookie on standby-dev: off to dev, which stays closed to the signed out
+  assert.equal((await dev(ev("/anything", "standby-dev.neon1.tech"))).headers.location.value, "https://dev.neon1.tech/__standby");
+  assert.equal((await dev(ev("/__standby", "dev.neon1.tech"))).statusCode, 404);
+  // Signed in on dev: back with a pass, which sets the same-expiry cookie and lands on the screen's host
+  const back = (await dev(ev("/__standby", "dev.neon1.tech", { n1dev: cookie }))).headers.location.value;
+  assert.match(back, /^https:\/\/standby-dev\.neon1\.tech\/__in\?t=\d+\.\d+\.[0-9a-f]{64}$/);
+  const r = await dev(ev("/__in", "standby-dev.neon1.tech", {}, { t: back.split("t=")[1] }));
+  assert.equal(r.statusCode, 302);
+  assert.equal(r.headers.location.value, "/");
+  assert.equal(r.cookies.n1dev.value, cookie);
+  assert.match(r.cookies.n1dev.attributes, /HttpOnly; Secure/);
+  // A forged, altered, or expired pass is not found
+  const [u, e, sig] = back.split("t=")[1].split(".");
+  for (const bad of ["", "x", `${u}.${Number(e) + 1}.${sig}`, `1.${e}.${sig}`, `${u}.${e}.${"0".repeat(64)}`]) {
+    assert.equal((await dev(ev("/__in", "standby-dev.neon1.tech", {}, { t: bad }))).statusCode, 404, bad);
+  }
+});
+
+
+test("the functions never put await inside a call's arguments, which CloudFront Functions reject", () => {
+  for (const f of ["site-router.js", "portal-router.js", "catchall.js", "standby-guard.js", "dev-gate.js", "dev-router.js"]) {
+    assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), /\(\s*await /, f);
+  }
 });
