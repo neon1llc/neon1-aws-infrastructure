@@ -331,3 +331,10 @@ test("standby on dev: standby-dev redirects to the gated screen, and the dev hos
     assert.equal((await dev(devEvent("/standby/standby.js", { cookies: { n1dev: cookie } }))).uri, "/releases/aaaaaaaaaaaa/standby/standby.js");
   } finally { delete devStore.standby; }
 });
+
+
+test("the functions never put await inside a call's arguments, which CloudFront Functions reject", () => {
+  for (const f of ["site-router.js", "portal-router.js", "catchall.js", "standby-guard.js", "dev-gate.js", "dev-router.js"]) {
+    assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), /\(\s*await /, f);
+  }
+});
